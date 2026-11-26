@@ -1,0 +1,119 @@
+<div align="center">
+
+<img src="docs/banner.jpg" alt="War of the Monsters — Native Android Port" width="100%" />
+
+# War of the Monsters — Port Nativo para Android (ARM64)
+
+**Recompilación estática nativa (AOT) de *War of the Monsters* (PS2) para Android `arm64-v8a`, con renderizado OpenGL ES acelerado, cinemáticas MPEG-2 nativas, soporte NTSC-U y PAL, y HUD táctil 100% personalizable.**
+
+[![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(ARM64)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases)
+[![Release](https://img.shields.io/badge/Release-v1.0.0-E84435?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest)
+[![Architecture](https://img.shields.io/badge/ABI-arm64--v8a%20%2B%20NEON-E5A93C?style=for-the-badge)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android)
+
+[**Descargar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#-capturas-en-android) • [Características](#-características-principales) • [Instalación](#-instalación-rápida) • [Compilar desde cero](#-compilar-desde-el-código-fuente)
+
+</div>
+
+---
+
+> **Aviso Legal:** Este repositorio **NO contiene** archivos protegidos por derechos de autor de Sony Computer Entertainment ni de Incognito Entertainment (no incluye ISOs, BIOS, ejecutables ELF `SCUS_971.97` ni assets del juego). Debes proporcionar tu propia copia legal en formato `.iso` de *War of the Monsters* (PS2).
+
+---
+
+## Capturas en Android
+
+Capturas reales ejecutándose en un **POCO F5 Pro** (Snapdragon 8+ Gen 1) a 60 FPS nativos:
+
+| Menú Principal (Autocine con FMV) | Selección de Monstruos |
+| :---: | :---: |
+| ![Menú Principal](docs/screenshots/01_main_menu_drivein.jpg) | ![Selección de Monstruos](docs/screenshots/02_character_select_congar.jpg) |
+
+| Partidas Guardadas (Modo Aventura) | Desbloqueables y Fichas de Combate |
+| :---: | :---: |
+| ![Partidas Guardadas](docs/screenshots/03_save_files_adventure.jpg) | ![Desbloqueables](docs/screenshots/04_monster_unlocks.jpg) |
+
+| Combate en Tsunopolis (Escalando edificios) | Combate en el Muelle (Efectos de humo NEON) |
+| :---: | :---: |
+| ![Combate en Tsunopolis](docs/screenshots/05_gameplay_tsunopolis_climb.jpg) | ![Combate en el Muelle](docs/screenshots/06_gameplay_ocean_pier.jpg) |
+
+| Vista Aérea sobre la Ciudad |
+| :---: |
+| ![Vista Aérea](docs/screenshots/07_gameplay_rooftop_view.jpg) |
+
+---
+
+## Características Principales
+
+- **Compilación Estática Nativa (`arm64-v8a` Release `-O3`):** No es un emulador de PS2. El código MIPS del Emotion Engine está recompilado a C++20 nativo con motor dedicado sin emulación de GS/VU1/VIF1 (`PS2X_HW_EMU=0`), planificador ligero (`EeSchedulerGame`) y microcódigo VU0 nativo en C++.
+- **Optimizado para Fluidez y Baja Temperatura:**
+  - Sincronización **VSync hardware a 60 Hz reales** en pantallas AMOLED de 90/120 Hz (`GameActivity` + `eglSwapInterval`), eliminando micro-tirones y reduciendo el calor del panel y CPU.
+  - Vectorización **ARM64 NEON (`sse2neon`)** para efectos volumétricos de humo, polvo y destrucción de edificios.
+  - Banderas `Release` (`-O3 -fomit-frame-pointer -fno-math-errno -fno-trapping-math --gc-sections`) y eliminación del sobrepintado innecesario a resolución completa.
+  - Resoluciones configurables desde **`360p (Baja Gama)`** y **`448p (PS2)`** hasta **`540p`**, **`720p (HD)`** y **`1080p (FHD)`**, además de modo **`30 FPS (Frío / Batería)`** para teléfonos menos potentes.
+- **Compatibilidad NTSC-U (`SCUS_971.97`) y PAL (`SCES_512.24`):**
+  - Descompresor multicapa `IE\x03\x04` (soporta archivos almacenados + deflate anidados de ediciones PAL para cargas entre niveles, portadas de cómic y texturas).
+  - Mapeo automático de cinemáticas `.PSS` para discos europeos/PAL.
+- **Cinemáticas Completas (.PSS):** Decodificador MPEG-2 nativo integrado (`libmpeg2`) para intros, historia y la pantalla del autocine.
+- **HUD Táctil Totalmente Personalizable + Mandos:**
+  - Botones de combate dedicados, atajos para ataques especiales (**ULTI 1** / **ULTI 2**), fijado moderno con un toque (**R1**) y escudo en **L1**.
+  - Modo **AJUSTAR HUD** en tiempo real para mover, escalar cada botón individualmente y cambiar opacidad (guardado persistente en `hud_layout.ini`).
+  - Soporte nativo para mandos Bluetooth / USB (con opción de ocultar el HUD táctil).
+- **Guardado Completo de Modo Aventura y Desbloqueables:** Persistencia nativa de partidas, progreso de historia, trajes y minijuegos desbloqueados.
+
+---
+
+## Instalación Rápida
+
+1. Descarga **`WarOfTheMonsters-Native.apk`** desde la sección [**Releases**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest).
+2. Instala el APK en tu dispositivo Android (**Android 7.0+**, arquitectura **ARM64 / 64-bit**).
+3. Abre la app y toca **SELECCIONAR ISO** para elegir tu copia legal de *War of the Monsters* (`.iso` de PS2, compatible con versiones **NTSC-U** y **PAL**).
+4. *(Opcional)* Entra a la pestaña **AJUSTES** para ajustar resolución, tasa de fotogramas, filtro de texturas o controles:
+   - **Gama Alta (Snapdragon 8 Gen 1 / 8+ Gen 1 / 8 Gen 2+):** `720p (HD)`, `60 FPS`, Interpolación `Desactivada (Sin Lag)`.
+   - **Gama Media:** `540p (Equilibrio)`, `60 FPS`, Filtro `Bilinear (Rápido)`.
+   - **Gama Baja / Ahorro de Batería:** `360p (Baja)` o `448p (PS2)`, `30 FPS` o `60 FPS`, Filtro `Bilinear (Rápido)`.
+5. Pulsa **JUGAR** y disfruta.
+
+---
+
+## Estructura del Repositorio
+
+```text
+WarOfTheMonsters-Android/
+├── PS2Recomp/                        # Runtime nativo Android, Gradle, HUD táctil, OpenGL ES y libmpeg2
+│   ├── android/                      # Proyecto Android Studio / Gradle (LauncherActivity, GameActivity)
+│   ├── ps2xRuntime/                  # Motor recompilado ligero (PS2X_HW_EMU=0, EeSchedulerGame, HUD Android)
+│   ├── ps2xIOP/                      # Capa IOP mínima en host (ps2_iop_game)
+│   └── thirdparty/libmpeg2/          # Decodificador MPEG-2 nativo para FMVs .PSS
+├── War_of_the_Monsters_recomp/       # Capa nativa de War of the Monsters (renderizado, audio, PAL, mods)
+│   ├── native/                       # Renderizador OpenGL ES, NEON dustTexture, FMV, descompresión PAL
+│   └── tools/                        # Herramientas de extracción/recompilación del ELF del usuario
+└── docs/                             # Banner, ícono y capturas reales en Android
+```
+
+---
+
+## Compilar desde el Código Fuente
+
+### Requisitos
+- **Android NDK `28.2.13676358`** y **Android SDK 34** (CMake `3.22.1`, Ninja).
+- **JDK 17** y **Gradle 8.9**.
+- Tu copia legal de `SCUS_971.97` (NTSC-U, SHA-1 en `War_of_the_Monsters_recomp/SCUS_971.97.sha1`) para generar los fuentes recompilados localmente:
+  1. Genera el código recompilado en `War_of_the_Monsters_recomp/recomp/retail/` usando `PS2Recomp` con `War_of_the_Monsters_recomp/config/` y `War_of_the_Monsters_recomp/tools/vu0native.py` para `native/wotm_vu0_native.gen.inc`.
+  2. Configura `PS2Recomp/android/local.properties` apuntando a tu `sdk.dir`.
+  3. Compila el APK en modo `Release -O3`:
+     ```bash
+     cd PS2Recomp/android
+     gradle assembleDebug
+     ```
+  4. Alinea y firma el APK resultante con `zipalign` y `apksigner`.
+
+---
+
+## Créditos y Licencias
+
+Este port nativo para Android se construye sobre el increíble trabajo de la comunidad de recompilación de PS2:
+
+- [**PS2Recomp**](https://github.com/ran-j/PS2Recomp) por `ran-j` y colaboradores (recompilador estático y runtime base de PS2).
+- [**War_of_the_Monsters_recomp**](https://github.com/yanm1103/War_of_the_Monsters_recomp) por `yanm1103` (ingeniería inversa, renderizador nativo, audio 989snd y herramientas del juego).
+- [**raylib**](https://github.com/raysan5/raylib), [**sse2neon**](https://github.com/DLTcollab/sse2neon) y [**libmpeg2**](https://libmpeg2.sourceforge.io/).
+- **Port Android, HUD táctil personalizable, soporte PAL multicapa, FMVs nativas y optimizaciones ARM64/térmicas:** [@moralesrenzo31-dot](https://github.com/moralesrenzo31-dot).

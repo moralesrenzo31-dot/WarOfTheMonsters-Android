@@ -1,0 +1,71 @@
+plugins {
+    id 'com.android.application'
+}
+
+def ps2xBootElf = project.findProperty('ps2xBootElf') ?: '/data/user/0/com.ps2x.runner/files/SCUS_971.97'
+def wotmNativeDir = (project.findProperty('wotmNativeDir') ?: new File(rootDir, '../../War_of_the_Monsters_recomp/native').canonicalPath).replace('\\', '/')
+def wotmRunnerDir = (project.findProperty('wotmRunnerDir') ?: new File(rootDir, '../../War_of_the_Monsters_recomp/recomp/retail').canonicalPath).replace('\\', '/')
+
+android {
+    namespace 'com.ps2x.runner'
+    compileSdk 34
+    ndkVersion '28.2.13676358'
+
+    defaultConfig {
+        applicationId 'com.ps2x.runner'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+
+        externalNativeBuild {
+            cmake {
+                arguments '-DPS2X_BUILD_RECOMP=OFF',
+                        '-DPS2X_BUILD_ANALYZER=OFF',
+                        '-DPS2X_BUILD_TEST=OFF',
+                        '-DPS2X_BUILD_STUDIO=OFF',
+                        '-DPS2X_ENABLE_DEBUG_UI=OFF',
+                        '-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF',
+                        '-DPS2X_ENABLE_IOP_RPC_TRACE=OFF',
+                        '-DPS2X_ENABLE_SCCACHE=OFF',
+                        '-DPS2X_FAST_LINK=ON',
+                        '-DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=32',
+                        '-DANDROID_CPP_FEATURES=rtti exceptions',
+                        "-DWOTM_NATIVE_DIR=${wotmNativeDir}",
+                        "-DPS2X_RUNNER_DIR=${wotmRunnerDir}",
+                        "-DPS2X_DEFAULT_BOOT_ELF=${ps2xBootElf}"
+                targets 'ps2EntryRunner'
+            }
+        }
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path '../../CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    buildTypes {
+        debug {
+            externalNativeBuild {
+                cmake {
+                    arguments '-DCMAKE_BUILD_TYPE=Release'
+                }
+            }
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+            externalNativeBuild {
+                cmake {
+                    arguments '-DCMAKE_BUILD_TYPE=Release'
+                }
+            }
+        }
+    }
+}

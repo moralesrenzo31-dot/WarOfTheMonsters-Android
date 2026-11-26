@@ -1,0 +1,54 @@
+# Arquivos do jogo: NUNCA commitar (sem barra final: os worktrees de tools/new_worktree.sh os têm como symlink)
+/ISO
+/disc
+*.iso
+*.rom
+*.elf
+
+# Mods vão inteiros para o repo (CLAUDE.md, regra 1), menos o que um script refaz do disco do usuário:
+# o Mecha (tools/mechamon.py) e as pastas de trabalho do modkit
+/mods/Mecha/monsters/mecha/files/
+/mods/_work/
+
+# Saída gerada pelo splat (contém código do jogo)
+asm/
+assets/
+# exceção: arte própria do port, não do jogo (ícones de botão do Kenney, CC0; tools/prompts_atlas.py)
+!native/assets/
+build/
+SCUS_971.97.ld
+SCUS_971.97.d
+undefined_funcs_auto.txt
+undefined_syms_auto.txt
+
+# Python / editor
+__pycache__/
+*.pyc
+.vscode/
+build.ninja
+.ninja_*
+/tools/cc
+
+startup_command.bat
+tools/pcsx2_auto/*.png
+tools/pcsx2_auto/*.bin
+.claude/worktrees/
+
+# saida do PS2Recomp (codigo do jogo traduzido): nunca versionar
+/recomp/
+
+# caminho local do runtime (salvo por run_live.bat)
+.wotm_recomp_dir
+
+# memory card criado pelo runtime na raiz
+/mc0/
+
+# launcher compilado (tools/launcher/build.bat) e o estado das caixas
+/WotM_Launcher.exe
+/WotM_Launcher.ini
+
+# pasta do runtime criada pelo tools/setup_runtime.ps1 (clone do PS2Recomp, build, discroot)
+/runtime/
+
+# paginas de teste e depuracao do editor de fase (locais)
+/tools/level_editor/web/_*

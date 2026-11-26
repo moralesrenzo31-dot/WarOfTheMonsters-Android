@@ -1,0 +1,55 @@
+# Copyrighted game files — NEVER commit
+*.iso
+*.ISO
+*.bin
+*.cue
+*.elf
+*.ELF
+*.rom
+SCUS_971.97
+SCES_512.24
+SCUS_971.97.ld
+SCUS_971.97.d
+**/assets/SCUS_971.97
+**/recomp/
+**/wotm_vu0_native.gen.inc
+**/asm/
+**/disc/
+**/ISO/
+
+# Android / Gradle / NDK build outputs
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks
+local.properties
+.gradle/
+.cxx/
+build/
+out/
+bin/
+intermediate/
+**/build/
+**/.cxx/
+**/.gradle/
+**/local.properties
+
+# Runtime saves & diagnostic dumps
+save.json
+hud_layout.ini
+mc0/
+mc1/
+ram_*.bin
+vram_*.bin
+shot_*.png
+*.log
+
+# IDE & OS
+.idea/
+.vs/
+.vscode/
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc

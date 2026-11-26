@@ -1,0 +1,1371 @@
+package com.ps2x.runner;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.AssetManager;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.system.Os;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.zip.Inflater;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+public class LauncherActivity extends Activity {
+
+    private static final int REQ_PICK_ISO = 1001;
+    private static final String PREFS_NAME = "wotm_launcher_prefs";
+    private static final String KEY_ISO_PATH = "iso_path";
+    private static final String KEY_ISO_NAME = "iso_name";
+    private static final String KEY_ISO_SIZE = "iso_size";
+    private static final String KEY_DISC_ID = "disc_id";
+
+    // Configurable Settings keys
+    private static final String KEY_RES = "pref_res";                     // "448", "540", "720", "1080"
+    private static final String KEY_HZ = "pref_hz";                       // "60", "30"
+    private static final String KEY_INTERP = "pref_interp";               // "1", "0"
+    private static final String KEY_GSTRUNC = "pref_gstrunc";             // "0", "1"
+    private static final String KEY_TEXFILTER = "pref_texfilter";         // "0", "1", "4", "8"
+    private static final String KEY_LOCKTOGGLE = "pref_locktoggle";       // "1", "0"
+    private static final String KEY_HUD_SHOW = "pref_hud_show";           // "1", "0"
+    private static final String KEY_HUD_SCALE = "pref_hud_scale";         // "0.85", "1.0", "1.2"
+    private static final String KEY_HUD_OPACITY = "pref_hud_opacity";     // "0.40", "0.70", "0.85", "1.00"
+    private static final String KEY_FMV = "pref_fmv";                     // "1", "0"
+    private static final String KEY_ANNOUNCER = "pref_announcer";         // "2", "1", "0"
+    private static final String KEY_ENEMYBARS = "pref_enemybars";         // "1", "0"
+
+    private static final long EXPECTED_ELF_SIZE = 7414808L;
+    private static final String EXPECTED_ELF_SHA1 = "1ed7f8457436a9170d8f85386e267369c7fcdd4f";
+
+    private static final int TAB_HOME = 0;
+    private static final int TAB_SETTINGS = 1;
+    private static final int TAB_ABOUT = 2;
+
+    private FrameLayout contentContainer;
+    private View setupCardView;
+    private View launchScreenView;
+    private View settingsCardView;
+    private View aboutCardView;
+
+    private TextView setupStatusText;
+    private ProgressBar setupProgressBar;
+    private TextView chooseIsoBtn;
+
+    private TextView isoInfoText;
+    private TextView navHomeBtn;
+    private TextView navSettingsBtn;
+    private TextView navAboutBtn;
+
+    private int activeTab = TAB_HOME;
+    private boolean isImporting = false;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().setFlags(
+                WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                WindowManager.LayoutParams.FLAG_FULLSCREEN
+        );
+        hideSystemUI();
+
+        ensureBundledRuntimeAssets();
+        migratePerformanceDefaults();
+        buildUI();
+        refreshState();
+    }
+
+    private void migratePerformanceDefaults() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean("perf_opt_v2", false)) {
+            SharedPreferences.Editor ed = prefs.edit();
+            // Disable frame interpolation by default on mobile to eliminate +33ms touch lag & thermal oscillation
+            ed.putString(KEY_INTERP, "0");
+            // Step existing 1080p preset down once to crisp 720p HD (2.25x less GPU fillrate/heat; 1080p stays selectable)
+            if ("1080".equals(prefs.getString(KEY_RES, "540"))) {
+                ed.putString(KEY_RES, "720");
+            }
+            ed.putBoolean("perf_opt_v2", true);
+            ed.apply();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        hideSystemUI();
+        refreshState();
+    }
+
+    private void hideSystemUI() {
+        View decorView = getWindow().getDecorView();
+        decorView.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+        );
+    }
+
+    private void ensureBundledRuntimeAssets() {
+        try {
+            AssetManager am = getAssets();
+            File filesDir = getFilesDir();
+            File assetsOutDir = new File(filesDir, "assets");
+            if (!assetsOutDir.exists()) {
+                assetsOutDir.mkdirs();
+            }
+            copyAssetIfNeeded(am, "Oswald-Medium.ttf", new File(assetsOutDir, "Oswald-Medium.ttf"), -1L);
+            copyAssetIfNeeded(am, "prompts.png", new File(assetsOutDir, "prompts.png"), -1L);
+            copyAssetIfNeeded(am, "SCUS_971.97", new File(filesDir, "SCUS_971.97"), EXPECTED_ELF_SIZE);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void copyAssetIfNeeded(AssetManager am, String assetName, File outFile, long expectedLen) {
+        try {
+            if (outFile.exists() && (expectedLen <= 0 ? outFile.length() > 0 : outFile.length() == expectedLen)) {
+                return;
+            }
+            try (InputStream in = am.open(assetName);
+                 FileOutputStream out = new FileOutputStream(outFile)) {
+                byte[] buf = new byte[128 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                out.getFD().sync();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private int dp(int value) {
+        return (int) TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                value,
+                getResources().getDisplayMetrics()
+        );
+    }
+
+    private GradientDrawable roundedBox(int fillColor, int strokeColor, int strokeWidthDp, int radiusDp) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.RECTANGLE);
+        gd.setColor(fillColor);
+        gd.setCornerRadius(dp(radiusDp));
+        if (strokeWidthDp > 0) {
+            gd.setStroke(dp(strokeWidthDp), strokeColor);
+        }
+        return gd;
+    }
+
+    private void buildUI() {
+        FrameLayout root = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#240E0B"), Color.parseColor("#110A09"), Color.parseColor("#090606")}
+        );
+        root.setBackground(bg);
+
+        // Monster hero cover art background with dark veil
+        ImageView cover = new ImageView(this);
+        cover.setImageResource(R.drawable.wotm_cover);
+        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        root.addView(cover, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View veil = new View(this);
+        veil.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#66000000"), Color.parseColor("#99110A09"), Color.parseColor("#E6090606")}
+        ));
+        root.addView(veil, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        contentContainer = new FrameLayout(this);
+        FrameLayout.LayoutParams contentLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+        );
+        contentLp.bottomMargin = dp(76);
+        root.addView(contentContainer, contentLp);
+
+        setupCardView = buildSetupCard();
+        launchScreenView = buildLaunchScreen();
+        settingsCardView = buildSettingsCard();
+        aboutCardView = buildAboutCard();
+
+        contentContainer.addView(setupCardView);
+        contentContainer.addView(launchScreenView);
+        contentContainer.addView(settingsCardView);
+        contentContainer.addView(aboutCardView);
+
+        LinearLayout bottomNav = new LinearLayout(this);
+        bottomNav.setOrientation(LinearLayout.HORIZONTAL);
+        bottomNav.setGravity(Gravity.CENTER);
+        bottomNav.setPadding(dp(4), dp(4), dp(4), dp(4));
+        bottomNav.setBackground(roundedBox(
+                Color.parseColor("#1D1412"),
+                Color.parseColor("#B68B4C"),
+                1,
+                28
+        ));
+
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
+                dp(420),
+                dp(50),
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+        );
+        navLp.bottomMargin = dp(14);
+
+        navHomeBtn = new TextView(this);
+        navHomeBtn.setText("HOME");
+        navHomeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        navHomeBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        navHomeBtn.setGravity(Gravity.CENTER);
+        navHomeBtn.setOnClickListener(v -> {
+            activeTab = TAB_HOME;
+            refreshState();
+        });
+
+        navSettingsBtn = new TextView(this);
+        navSettingsBtn.setText("AJUSTES");
+        navSettingsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        navSettingsBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        navSettingsBtn.setGravity(Gravity.CENTER);
+        navSettingsBtn.setOnClickListener(v -> {
+            activeTab = TAB_SETTINGS;
+            refreshState();
+        });
+
+        navAboutBtn = new TextView(this);
+        navAboutBtn.setText("INFO");
+        navAboutBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        navAboutBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        navAboutBtn.setGravity(Gravity.CENTER);
+        navAboutBtn.setOnClickListener(v -> {
+            activeTab = TAB_ABOUT;
+            refreshState();
+        });
+
+        LinearLayout.LayoutParams tabLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        bottomNav.addView(navHomeBtn, tabLp);
+        bottomNav.addView(navSettingsBtn, tabLp);
+        bottomNav.addView(navAboutBtn, tabLp);
+
+        root.addView(bottomNav, navLp);
+        setContentView(root);
+    }
+
+    private View buildSetupCard() {
+        FrameLayout wrapper = new FrameLayout(this);
+
+        View backBar = new View(this);
+        backBar.setBackground(roundedBox(
+                Color.parseColor("#6B1D16"),
+                Color.parseColor("#9E382E"),
+                1,
+                14
+        ));
+        FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(74),
+                Gravity.CENTER
+        );
+        barLp.leftMargin = dp(32);
+        barLp.rightMargin = dp(32);
+        wrapper.addView(backBar, barLp);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(26), dp(22), dp(26), dp(22));
+        card.setBackground(roundedBox(
+                Color.parseColor("#211714"),
+                Color.parseColor("#D4A359"),
+                2,
+                18
+        ));
+
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+                dp(450),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+        );
+
+        TextView header = new TextView(this);
+        header.setText("CONFIGURACIÓN INICIAL");
+        header.setTextColor(Color.parseColor("#E5A93C"));
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setLetterSpacing(0.12f);
+        card.addView(header);
+
+        TextView title = new TextView(this);
+        title.setText("Selecciona tu ISO del juego");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        titleLp.topMargin = dp(6);
+        card.addView(title, titleLp);
+
+        setupStatusText = new TextView(this);
+        setupStatusText.setText("Selecciona la imagen de disco de War of the Monsters (.iso, .zip, .bin o .cso).");
+        setupStatusText.setTextColor(Color.parseColor("#CFC3BD"));
+        setupStatusText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        descLp.topMargin = dp(8);
+        card.addView(setupStatusText, descLp);
+
+        setupProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        setupProgressBar.setMax(100);
+        setupProgressBar.setProgress(0);
+        setupProgressBar.setVisibility(View.GONE);
+        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(10)
+        );
+        progLp.topMargin = dp(12);
+        card.addView(setupProgressBar, progLp);
+
+        chooseIsoBtn = new TextView(this);
+        chooseIsoBtn.setText("ELEGIR ISO DEL JUEGO");
+        chooseIsoBtn.setTextColor(Color.WHITE);
+        chooseIsoBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        chooseIsoBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        chooseIsoBtn.setGravity(Gravity.CENTER);
+        chooseIsoBtn.setBackground(roundedBox(
+                Color.parseColor("#E84435"),
+                Color.parseColor("#F59B8E"),
+                1,
+                12
+        ));
+        chooseIsoBtn.setOnClickListener(v -> openIsoPicker());
+
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(46)
+        );
+        btnLp.topMargin = dp(18);
+        card.addView(chooseIsoBtn, btnLp);
+
+        wrapper.addView(card, cardLp);
+        return wrapper;
+    }
+
+    private View buildLaunchScreen() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(Gravity.CENTER_HORIZONTAL);
+        layout.setPadding(dp(28), dp(20), dp(28), dp(10));
+
+        TextView gameTitle = new TextView(this);
+        gameTitle.setText("WAR OF THE MONSTERS");
+        gameTitle.setTextColor(Color.WHITE);
+        gameTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        gameTitle.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        gameTitle.setGravity(Gravity.CENTER);
+        gameTitle.setLetterSpacing(0.06f);
+        layout.addView(gameTitle);
+
+        TextView gameSub = new TextView(this);
+        gameSub.setText("NATIVE RECOMPILATION • 60 FPS");
+        gameSub.setTextColor(Color.parseColor("#D4A359"));
+        gameSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        gameSub.setTypeface(Typeface.DEFAULT_BOLD);
+        gameSub.setGravity(Gravity.CENTER);
+        gameSub.setLetterSpacing(0.18f);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        subLp.topMargin = dp(2);
+        subLp.bottomMargin = dp(18);
+        layout.addView(gameSub, subLp);
+
+        LinearLayout launchBtn = new LinearLayout(this);
+        launchBtn.setOrientation(LinearLayout.VERTICAL);
+        launchBtn.setGravity(Gravity.CENTER);
+        launchBtn.setBackground(roundedBox(
+                Color.parseColor("#E84435"),
+                Color.parseColor("#F59B8E"),
+                2,
+                18
+        ));
+        launchBtn.setOnClickListener(v -> launchNativeGame());
+
+        TextView launchBig = new TextView(this);
+        launchBig.setText("JUGAR");
+        launchBig.setTextColor(Color.WHITE);
+        launchBig.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        launchBig.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        launchBig.setGravity(Gravity.CENTER);
+        launchBig.setLetterSpacing(0.05f);
+        launchBtn.addView(launchBig);
+
+        TextView launchSmall = new TextView(this);
+        launchSmall.setText("INICIAR JUEGO NATIVO");
+        launchSmall.setTextColor(Color.parseColor("#FFE4DF"));
+        launchSmall.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        launchSmall.setTypeface(Typeface.DEFAULT_BOLD);
+        launchSmall.setGravity(Gravity.CENTER);
+        launchSmall.setLetterSpacing(0.14f);
+        launchBtn.addView(launchSmall);
+
+        LinearLayout.LayoutParams launchLp = new LinearLayout.LayoutParams(
+                dp(280),
+                dp(72)
+        );
+        layout.addView(launchBtn, launchLp);
+
+        LinearLayout paramCard = new LinearLayout(this);
+        paramCard.setOrientation(LinearLayout.HORIZONTAL);
+        paramCard.setGravity(Gravity.CENTER_VERTICAL);
+        paramCard.setPadding(dp(18), dp(12), dp(18), dp(12));
+        paramCard.setBackground(roundedBox(
+                Color.parseColor("#211714"),
+                Color.parseColor("#5A3C34"),
+                1,
+                12
+        ));
+
+        LinearLayout.LayoutParams paramLp = new LinearLayout.LayoutParams(
+                dp(520),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        paramLp.topMargin = dp(20);
+
+        LinearLayout paramTextCol = new LinearLayout(this);
+        paramTextCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+
+        TextView paramHead = new TextView(this);
+        paramHead.setText("IMAGEN ISO SELECCIONADA");
+        paramHead.setTextColor(Color.parseColor("#D4A359"));
+        paramHead.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        paramHead.setTypeface(Typeface.DEFAULT_BOLD);
+        paramHead.setLetterSpacing(0.1f);
+        paramTextCol.addView(paramHead);
+
+        isoInfoText = new TextView(this);
+        isoInfoText.setText("War of the Monsters.iso");
+        isoInfoText.setTextColor(Color.WHITE);
+        isoInfoText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        isoInfoText.setTypeface(Typeface.DEFAULT_BOLD);
+        paramTextCol.addView(isoInfoText);
+
+        paramCard.addView(paramTextCol, colLp);
+
+        TextView changeBtn = new TextView(this);
+        changeBtn.setText("CAMBIAR ISO");
+        changeBtn.setTextColor(Color.WHITE);
+        changeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        changeBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        changeBtn.setGravity(Gravity.CENTER);
+        changeBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
+        changeBtn.setBackground(roundedBox(
+                Color.parseColor("#3B2420"),
+                Color.parseColor("#D4A359"),
+                1,
+                10
+        ));
+        changeBtn.setOnClickListener(v -> openIsoPicker());
+        paramCard.addView(changeBtn);
+
+        layout.addView(paramCard, paramLp);
+        return layout;
+    }
+
+    // ---------------- Full Settings Card ----------------
+    private View buildSettingsCard() {
+        FrameLayout wrapper = new FrameLayout(this);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(true);
+        FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
+                dp(540),
+                dp(280),
+                Gravity.CENTER
+        );
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(22), dp(18), dp(22), dp(22));
+        card.setBackground(roundedBox(
+                Color.parseColor("#211714"),
+                Color.parseColor("#D4A359"),
+                2,
+                18
+        ));
+
+        TextView header = new TextView(this);
+        header.setText("AJUSTES Y PERSONALIZACIÓN");
+        header.setTextColor(Color.parseColor("#E5A93C"));
+        header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setLetterSpacing(0.12f);
+        card.addView(header);
+
+        // Section: Rendimiento y Gráficos
+        addSectionHeader(card, "GRÁFICOS Y RENDIMIENTO");
+        addSegmentedOption(card, "Resolución de Renderizado", KEY_RES, "540",
+                new String[]{"360p (Baja)", "448p (PS2)", "540p (Equilibrio)", "720p (HD)", "1080p (FHD)"},
+                new String[]{"360", "448", "540", "720", "1080"});
+
+        addSegmentedOption(card, "Tasa de Fotogramas", KEY_HZ, "60",
+                new String[]{"60 FPS (Fluido)", "30 FPS (Frío / Batería)"},
+                new String[]{"60", "30"});
+
+        addSegmentedOption(card, "Interpolación de Fotogramas", KEY_INTERP, "0",
+                new String[]{"Desactivada (Sin Lag)", "Activada (Suavizado)"},
+                new String[]{"0", "1"});
+
+        addSegmentedOption(card, "Truncado de Vértices GS", KEY_GSTRUNC, "0",
+                new String[]{"Optimizado (Recomendado)", "Rígido (PS2 Exacto)"},
+                new String[]{"0", "1"});
+
+        addSegmentedOption(card, "Filtro y Nitidez de Texturas", KEY_TEXFILTER, "0",
+                new String[]{"Bilinear (Rápido)", "Trilinear", "Aniso 4x", "Aniso 8x"},
+                new String[]{"0", "1", "4", "8"});
+
+        // Section: Controles y HUD Táctil
+        addSectionHeader(card, "CONTROLES Y HUD TÁCTIL");
+        addSegmentedOption(card, "Modo de Fijar Objetivo (Lock-On)", KEY_LOCKTOGGLE, "1",
+                new String[]{"Moderno (Toque R1 / L1 Escudo)", "Clásico (Mantener L1+R1)"},
+                new String[]{"1", "0"});
+
+        addSegmentedOption(card, "HUD Táctil en Pantalla", KEY_HUD_SHOW, "1",
+                new String[]{"Mostrar Controles", "Ocultar (Para Mando BT)"},
+                new String[]{"1", "0"});
+
+        addSegmentedOption(card, "Tamaño de Botones Táctiles", KEY_HUD_SCALE, "1.0",
+                new String[]{"85% (Pequeño)", "100% (Normal)", "120% (Grande)"},
+                new String[]{"0.85", "1.0", "1.2"});
+
+        addSegmentedOption(card, "Opacidad de Botones Táctiles", KEY_HUD_OPACITY, "0.85",
+                new String[]{"40% (Sutil)", "70% (Medio)", "85% (Normal)", "100% (Sólido)"},
+                new String[]{"0.40", "0.70", "0.85", "1.00"});
+
+        // Section: Cinemáticas y Audio
+        addSectionHeader(card, "CINEMÁTICAS Y AUDIO");
+        addSegmentedOption(card, "Cinemáticas de Historia (.PSS FMV)", KEY_FMV, "1",
+                new String[]{"Reproducir Todas", "Omitir Automáticamente"},
+                new String[]{"1", "0"});
+
+        addSegmentedOption(card, "Narrador de Combate", KEY_ANNOUNCER, "2",
+                new String[]{"Con Rugidos de Monstruo", "Voz Clásica", "Silencio"},
+                new String[]{"2", "1", "0"});
+
+        addSegmentedOption(card, "Barras de Vida Enemigas", KEY_ENEMYBARS, "1",
+                new String[]{"Siempre Visibles", "Solo al Fijar"},
+                new String[]{"1", "0"});
+
+        // Section: Mantenimiento
+        addSectionHeader(card, "ACCIONES RÁPIDAS");
+        LinearLayout actionsRow = new LinearLayout(this);
+        actionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionsRow.setPadding(0, dp(6), 0, dp(6));
+
+        TextView resetBtn = new TextView(this);
+        resetBtn.setText("RESTABLECER AJUSTES");
+        resetBtn.setTextColor(Color.WHITE);
+        resetBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        resetBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        resetBtn.setGravity(Gravity.CENTER);
+        resetBtn.setPadding(dp(16), dp(10), dp(16), dp(10));
+        resetBtn.setBackground(roundedBox(Color.parseColor("#3B2420"), Color.parseColor("#D4A359"), 1, 10));
+        resetBtn.setOnClickListener(v -> {
+            SharedPreferences.Editor ed = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit();
+            ed.remove(KEY_RES).remove(KEY_HZ).remove(KEY_INTERP).remove(KEY_GSTRUNC).remove(KEY_TEXFILTER)
+              .remove(KEY_LOCKTOGGLE).remove(KEY_HUD_SHOW).remove(KEY_HUD_SCALE).remove(KEY_HUD_OPACITY)
+              .remove(KEY_FMV).remove(KEY_ANNOUNCER).remove(KEY_ENEMYBARS).apply();
+            Toast.makeText(this, "Ajustes restablecidos a los valores recomendados.", Toast.LENGTH_SHORT).show();
+            refreshState();
+        });
+        actionsRow.addView(resetBtn);
+
+        card.addView(actionsRow);
+
+        scroll.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        wrapper.addView(scroll, scrollLp);
+        return wrapper;
+    }
+
+    private void addSectionHeader(LinearLayout parent, String title) {
+        TextView tv = new TextView(this);
+        tv.setText(title);
+        tv.setTextColor(Color.parseColor("#E5A93C"));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setLetterSpacing(0.08f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(16);
+        lp.bottomMargin = dp(6);
+        parent.addView(tv, lp);
+    }
+
+    private void addSegmentedOption(LinearLayout parent, String label, String prefKey, String defVal,
+                                   String[] displayLabels, String[] values) {
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextColor(Color.parseColor("#E0D6D0"));
+        l.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        l.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lLp.topMargin = dp(6);
+        parent.addView(l, lLp);
+
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String currentVal = prefs.getString(prefKey, defVal);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+
+        List<TextView> btnList = new ArrayList<>();
+        for (int i = 0; i < values.length; ++i) {
+            final String val = values[i];
+            TextView btn = new TextView(this);
+            btn.setText(displayLabels[i]);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            btn.setTypeface(Typeface.DEFAULT_BOLD);
+            btn.setGravity(Gravity.CENTER);
+            btn.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+            boolean selected = val.equals(currentVal);
+            btn.setBackground(roundedBox(
+                    selected ? Color.parseColor("#E84435") : Color.parseColor("#2C1D1A"),
+                    selected ? Color.parseColor("#F59B8E") : Color.parseColor("#4A3430"),
+                    1, 8
+            ));
+            btn.setTextColor(selected ? Color.WHITE : Color.parseColor("#CFC3BD"));
+
+            btn.setOnClickListener(v -> {
+                prefs.edit().putString(prefKey, val).apply();
+                for (int j = 0; j < values.length; ++j) {
+                    boolean isSel = values[j].equals(val);
+                    TextView b = btnList.get(j);
+                    b.setBackground(roundedBox(
+                            isSel ? Color.parseColor("#E84435") : Color.parseColor("#2C1D1A"),
+                            isSel ? Color.parseColor("#F59B8E") : Color.parseColor("#4A3430"),
+                            1, 8
+                    ));
+                    b.setTextColor(isSel ? Color.WHITE : Color.parseColor("#CFC3BD"));
+                }
+            });
+
+            LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            btnLp.rightMargin = (i < values.length - 1) ? dp(4) : 0;
+            row.addView(btn, btnLp);
+            btnList.add(btn);
+        }
+        parent.addView(row);
+    }
+
+    private View buildAboutCard() {
+        FrameLayout wrapper = new FrameLayout(this);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(24), dp(20), dp(24), dp(20));
+        card.setBackground(roundedBox(
+                Color.parseColor("#211714"),
+                Color.parseColor("#D4A359"),
+                2,
+                18
+        ));
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
+                dp(520),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+        );
+
+        TextView h = new TextView(this);
+        h.setText("ACERCA DEL PORT NATIVO");
+        h.setTextColor(Color.parseColor("#E5A93C"));
+        h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        h.setLetterSpacing(0.12f);
+        card.addView(h);
+
+        TextView t = new TextView(this);
+        t.setText("War of the Monsters — Port Nativo Recompilado");
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        tLp.topMargin = dp(6);
+        card.addView(t, tLp);
+
+        TextView body = new TextView(this);
+        body.setText(
+                "• Arquitectura AOT: Recompilación estática nativa de SCUS_971.97 a C++20 para ARM64-v8a.\n" +
+                "• Renderizador y Audio: OpenGL ES acelerado + síntesis nativa 989snd a 60 FPS fluidos.\n" +
+                "• Cinemáticas Completas: Decodificador MPEG-2 integrado (.PSS) para historia y autocine.\n" +
+                "• HUD Táctil Modificable: Botones personalizables con modo de edición en tiempo real (arrastrar, escalar y ajustar opacidad).\n" +
+                "• Soporte Mandos: Compatible con controles Bluetooth/USB y pantalla completa sin bordes."
+        );
+        body.setTextColor(Color.parseColor("#D6CBC5"));
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        bLp.topMargin = dp(10);
+        card.addView(body, bLp);
+
+        wrapper.addView(card, cardLp);
+        return wrapper;
+    }
+
+    private boolean isConfiguredAndValid() {
+        ensureBundledRuntimeAssets();
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String isoPath = prefs.getString(KEY_ISO_PATH, null);
+        File elfFile = new File(getFilesDir(), "SCUS_971.97");
+        if (isoPath == null || !elfFile.exists() || elfFile.length() != EXPECTED_ELF_SIZE) {
+            return false;
+        }
+        File isoFile = new File(isoPath);
+        return isoFile.exists() && isoFile.canRead() && isoFile.length() > 64 * 1024L;
+    }
+
+    private void refreshState() {
+        // Tab indicator styling
+        navHomeBtn.setBackground(activeTab == TAB_HOME ? roundedBox(Color.parseColor("#E84435"), 0, 0, 24) : null);
+        navHomeBtn.setTextColor(activeTab == TAB_HOME ? Color.WHITE : Color.parseColor("#BFB3AD"));
+
+        navSettingsBtn.setBackground(activeTab == TAB_SETTINGS ? roundedBox(Color.parseColor("#E84435"), 0, 0, 24) : null);
+        navSettingsBtn.setTextColor(activeTab == TAB_SETTINGS ? Color.WHITE : Color.parseColor("#BFB3AD"));
+
+        navAboutBtn.setBackground(activeTab == TAB_ABOUT ? roundedBox(Color.parseColor("#E84435"), 0, 0, 24) : null);
+        navAboutBtn.setTextColor(activeTab == TAB_ABOUT ? Color.WHITE : Color.parseColor("#BFB3AD"));
+
+        if (activeTab == TAB_SETTINGS) {
+            setupCardView.setVisibility(View.GONE);
+            launchScreenView.setVisibility(View.GONE);
+            aboutCardView.setVisibility(View.GONE);
+            settingsCardView.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        if (activeTab == TAB_ABOUT) {
+            setupCardView.setVisibility(View.GONE);
+            launchScreenView.setVisibility(View.GONE);
+            settingsCardView.setVisibility(View.GONE);
+            aboutCardView.setVisibility(View.VISIBLE);
+            return;
+        }
+
+        // TAB_HOME
+        settingsCardView.setVisibility(View.GONE);
+        aboutCardView.setVisibility(View.GONE);
+
+        if (isConfiguredAndValid() && !isImporting) {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            String isoName = prefs.getString(KEY_ISO_NAME, "War of the Monsters.iso");
+            long isoSize = prefs.getLong(KEY_ISO_SIZE, 0L);
+            String discId = prefs.getString(KEY_DISC_ID, "SCUS_971.97");
+            double mb = isoSize / (1024.0 * 1024.0);
+            isoInfoText.setText(String.format(Locale.US, "%s (%.0f MB) • %s Listo", isoName, mb, discId));
+
+            setupCardView.setVisibility(View.GONE);
+            launchScreenView.setVisibility(View.VISIBLE);
+        } else {
+            launchScreenView.setVisibility(View.GONE);
+            setupCardView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void openIsoPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/octet-stream",
+                "application/x-iso9660-image",
+                "application/zip",
+                "*/*"
+        });
+        startActivityForResult(intent, REQ_PICK_ISO);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_ISO && resultCode == RESULT_OK && data != null) {
+            Uri uri = data.getData();
+            if (uri != null) {
+                try {
+                    getContentResolver().takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    );
+                } catch (Exception ignored) {
+                }
+                importAndVerifyIso(uri);
+            }
+        }
+    }
+
+    private String queryDisplayName(Uri uri) {
+        String name = null;
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    name = cursor.getString(idx);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (name == null || name.isEmpty()) {
+            name = uri.getLastPathSegment();
+        }
+        return name != null ? name : "WarOfTheMonsters.iso";
+    }
+
+    private long queryFileSize(Uri uri) {
+        long sz = -1;
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (idx >= 0) {
+                    sz = cursor.getLong(idx);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return sz;
+    }
+
+    private void updateProgressUi(final String text, final int pct) {
+        runOnUiThread(() -> {
+            setupStatusText.setText(text);
+            if (pct >= 0) {
+                setupProgressBar.setIndeterminate(false);
+                setupProgressBar.setProgress(pct);
+            } else {
+                setupProgressBar.setIndeterminate(true);
+            }
+        });
+    }
+
+    private void importAndVerifyIso(final Uri uri) {
+        isImporting = true;
+        activeTab = TAB_HOME;
+        refreshState();
+        setupProgressBar.setVisibility(View.VISIBLE);
+        setupProgressBar.setProgress(0);
+        setupStatusText.setTextColor(Color.parseColor("#CFC3BD"));
+        chooseIsoBtn.setEnabled(false);
+        chooseIsoBtn.setText("MONTANDO ISO...");
+
+        final String displayName = queryDisplayName(uri);
+        final long expectedSize = queryFileSize(uri);
+
+        new Thread(() -> {
+            try {
+                ensureBundledRuntimeAssets();
+
+                File extDir = getExternalFilesDir(null);
+                if (extDir == null) {
+                    extDir = getFilesDir();
+                }
+                if (!extDir.exists()) {
+                    extDir.mkdirs();
+                }
+                File destIso = new File(extDir, "WarOfTheMonsters.iso");
+
+                byte[] header = new byte[64];
+                int headerRead = 0;
+                try (InputStream probe = getContentResolver().openInputStream(uri)) {
+                    if (probe == null) {
+                        throw new Exception("No se pudo abrir el archivo seleccionado.");
+                    }
+                    while (headerRead < header.length) {
+                        int r = probe.read(header, headerRead, header.length - headerRead);
+                        if (r <= 0) break;
+                        headerRead += r;
+                    }
+                }
+
+                if (headerRead < 16) {
+                    throw new Exception("El archivo seleccionado está vacío (" + displayName + ").");
+                }
+
+                if ((header[0] & 0xFF) == 0x37 && (header[1] & 0xFF) == 0x7A && (header[2] & 0xFF) == 0xBC && (header[3] & 0xFF) == 0xAF) {
+                    throw new Exception("El archivo '" + displayName + "' está en formato .7z. Descomprímelo primero (por ejemplo con ZArchiver) para obtener el archivo .iso.");
+                }
+                if (header[0] == 'R' && header[1] == 'a' && header[2] == 'r' && header[3] == '!') {
+                    throw new Exception("El archivo '" + displayName + "' está en formato .rar. Descomprímelo primero para obtener el archivo .iso.");
+                }
+                if (header[0] == 'M' && header[1] == 'C' && header[2] == 'o' && header[3] == 'm' && header[4] == 'p' && header[5] == 'r' && header[6] == 'H' && header[7] == 'D') {
+                    throw new Exception("El archivo '" + displayName + "' está en formato .chd. Se requiere la imagen .iso sin comprimir.");
+                }
+
+                boolean isZip = (header[0] == 'P' && header[1] == 'K' && header[2] == 3 && header[3] == 4);
+                boolean isCso = (header[0] == 'C' && header[1] == 'I' && header[2] == 'S' && header[3] == 'O');
+                boolean isRawBin = ((header[0] & 0xFF) == 0x00 && (header[1] & 0xFF) == 0xFF && (header[2] & 0xFF) == 0xFF
+                        && (header[3] & 0xFF) == 0xFF && (header[4] & 0xFF) == 0xFF && (header[5] & 0xFF) == 0xFF
+                        && (header[6] & 0xFF) == 0xFF && (header[7] & 0xFF) == 0xFF && (header[8] & 0xFF) == 0xFF
+                        && (header[9] & 0xFF) == 0xFF && (header[10] & 0xFF) == 0xFF && (header[11] & 0xFF) == 0x00);
+
+                if (isZip) {
+                    extractIsoFromZipStream(uri, displayName, destIso);
+                } else if (isCso) {
+                    decompressCsoStream(uri, displayName, destIso);
+                } else if (isRawBin) {
+                    convertRawBinStreamToIso(uri, displayName, expectedSize, destIso);
+                } else {
+                    copyRawIsoStream(uri, displayName, expectedSize, destIso);
+                }
+
+                updateProgressUi("Verificando sistema de archivos ISO9660...", 96);
+
+                IsoInspectionResult info = inspectAndExtractIso(destIso, new File(getFilesDir(), "SCUS_971.97"));
+                if (!info.validIso9660) {
+                    throw new Exception("El archivo '" + displayName + "' no es una imagen de disco PS2 ISO9660 válida.");
+                }
+
+                File elfOut = new File(getFilesDir(), "SCUS_971.97");
+                if (!elfOut.exists() || elfOut.length() != EXPECTED_ELF_SIZE) {
+                    copyAssetIfNeeded(getAssets(), "SCUS_971.97", elfOut, EXPECTED_ELF_SIZE);
+                }
+                if (!elfOut.exists() || elfOut.length() != EXPECTED_ELF_SIZE) {
+                    throw new Exception("No se pudo preparar el ejecutable SCUS_971.97.");
+                }
+
+                SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                prefs.edit()
+                        .putString(KEY_ISO_PATH, destIso.getAbsolutePath())
+                        .putString(KEY_ISO_NAME, displayName)
+                        .putLong(KEY_ISO_SIZE, destIso.length())
+                        .putString(KEY_DISC_ID, info.discId != null ? info.discId : "SCUS_971.97")
+                        .apply();
+
+                runOnUiThread(() -> {
+                    isImporting = false;
+                    setupProgressBar.setVisibility(View.GONE);
+                    chooseIsoBtn.setEnabled(true);
+                    chooseIsoBtn.setText("ELEGIR ISO DEL JUEGO");
+                    refreshState();
+                    Toast.makeText(LauncherActivity.this, "¡ISO montado y verificado correctamente!", Toast.LENGTH_SHORT).show();
+                });
+            } catch (final Exception e) {
+                runOnUiThread(() -> {
+                    isImporting = false;
+                    setupProgressBar.setVisibility(View.GONE);
+                    chooseIsoBtn.setEnabled(true);
+                    chooseIsoBtn.setText("ELEGIR ISO DEL JUEGO");
+                    setupStatusText.setText("Error: " + e.getMessage());
+                    setupStatusText.setTextColor(Color.parseColor("#FF7A70"));
+                });
+            }
+        }).start();
+    }
+
+    private void copyRawIsoStream(Uri uri, String displayName, long expectedSize, File destIso) throws Exception {
+        try (InputStream in = getContentResolver().openInputStream(uri);
+             FileOutputStream out = new FileOutputStream(destIso)) {
+            if (in == null) {
+                throw new Exception("No se pudo abrir el flujo de lectura del ISO.");
+            }
+            byte[] buf = new byte[1024 * 1024];
+            long copied = 0;
+            int n;
+            int lastPct = -1;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                copied += n;
+                if (expectedSize > 0) {
+                    int pct = (int) ((copied * 95L) / expectedSize);
+                    if (pct != lastPct) {
+                        lastPct = pct;
+                        double mb = copied / (1024.0 * 1024.0);
+                        double totalMb = expectedSize / (1024.0 * 1024.0);
+                        updateProgressUi(String.format(Locale.US, "Montando %s... %.0f / %.0f MB (%d%%)", displayName, mb, totalMb, pct), pct);
+                    }
+                }
+            }
+            out.getFD().sync();
+        }
+    }
+
+    private void extractIsoFromZipStream(Uri uri, String displayName, File destIso) throws Exception {
+        try (InputStream rawIn = getContentResolver().openInputStream(uri);
+             ZipInputStream zis = new ZipInputStream(new BufferedInputStream(rawIn, 512 * 1024))) {
+            ZipEntry entry;
+            boolean found = false;
+            while ((entry = zis.getNextEntry()) != null) {
+                if (entry.isDirectory()) continue;
+                String lower = entry.getName().toLowerCase(Locale.US);
+                if (lower.endsWith(".iso") || lower.endsWith(".bin") || entry.getSize() > 100L * 1024L * 1024L) {
+                    found = true;
+                    long total = entry.getSize();
+                    try (FileOutputStream out = new FileOutputStream(destIso)) {
+                        byte[] buf = new byte[1024 * 1024];
+                        long copied = 0;
+                        int n;
+                        int lastPct = -1;
+                        while ((n = zis.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                            copied += n;
+                            if (total > 0) {
+                                int pct = (int) ((copied * 95L) / total);
+                                if (pct != lastPct) {
+                                    lastPct = pct;
+                                    double mb = copied / (1024.0 * 1024.0);
+                                    double totalMb = total / (1024.0 * 1024.0);
+                                    updateProgressUi(String.format(Locale.US, "Extrayendo %s... %.0f / %.0f MB (%d%%)", entry.getName(), mb, totalMb, pct), pct);
+                                }
+                            } else if ((copied & 0x7FFFFFL) == 0) {
+                                double mb = copied / (1024.0 * 1024.0);
+                                updateProgressUi(String.format(Locale.US, "Extrayendo %s... %.0f MB", entry.getName(), mb), -1);
+                            }
+                        }
+                        out.getFD().sync();
+                    }
+                    break;
+                }
+            }
+            if (!found) {
+                throw new Exception("El archivo ZIP '" + displayName + "' no contiene ningún archivo .iso.");
+            }
+        }
+    }
+
+    private void convertRawBinStreamToIso(Uri uri, String displayName, long expectedSize, File destIso) throws Exception {
+        try (InputStream in = new BufferedInputStream(getContentResolver().openInputStream(uri), 1024 * 1024);
+             FileOutputStream out = new FileOutputStream(destIso)) {
+            byte[] sector = new byte[2352];
+            long readTotal = 0;
+            int lastPct = -1;
+            int dataOffset = -1;
+            while (true) {
+                int off = 0;
+                while (off < 2352) {
+                    int r = in.read(sector, off, 2352 - off);
+                    if (r <= 0) break;
+                    off += r;
+                }
+                if (off < 2352) break;
+                readTotal += 2352;
+                if (dataOffset < 0) {
+                    int mode = sector[15] & 0xFF;
+                    dataOffset = (mode == 2) ? 24 : 16;
+                }
+                out.write(sector, dataOffset, 2048);
+                if (expectedSize > 0) {
+                    int pct = (int) ((readTotal * 95L) / expectedSize);
+                    if (pct != lastPct) {
+                        lastPct = pct;
+                        double mb = readTotal / (1024.0 * 1024.0);
+                        double totalMb = expectedSize / (1024.0 * 1024.0);
+                        updateProgressUi(String.format(Locale.US, "Convirtiendo BIN a ISO (%s)... %.0f / %.0f MB", displayName, mb, totalMb), pct);
+                    }
+                }
+            }
+            out.getFD().sync();
+        }
+    }
+
+    private void decompressCsoStream(Uri uri, String displayName, File destIso) throws Exception {
+        File tmpCso = new File(destIso.getParentFile(), "temp_import.cso");
+        try {
+            copyRawIsoStream(uri, displayName, queryFileSize(uri), tmpCso);
+            try (RandomAccessFile raf = new RandomAccessFile(tmpCso, "r");
+                 FileOutputStream out = new FileOutputStream(destIso)) {
+                byte[] hdr = new byte[24];
+                raf.readFully(hdr);
+                long totalBytes = (hdr[8] & 0xFFL) | ((hdr[9] & 0xFFL) << 8) | ((hdr[10] & 0xFFL) << 16) | ((hdr[11] & 0xFFL) << 24)
+                        | ((hdr[12] & 0xFFL) << 32) | ((hdr[13] & 0xFFL) << 40) | ((hdr[14] & 0xFFL) << 48) | ((hdr[15] & 0xFFL) << 56);
+                int blockSize = readLe32(hdr, 16);
+                int align = hdr[21] & 0xFF;
+                if (blockSize <= 0 || totalBytes <= 0) {
+                    throw new Exception("Encabezado CSO inválido.");
+                }
+                int totalBlocks = (int) ((totalBytes + blockSize - 1) / blockSize);
+                byte[] idxBuf = new byte[(totalBlocks + 1) * 4];
+                raf.readFully(idxBuf);
+                byte[] inBuf = new byte[blockSize * 2];
+                byte[] outBuf = new byte[blockSize];
+                Inflater inflater = new Inflater(true);
+                int lastPct = -1;
+                for (int b = 0; b < totalBlocks; b++) {
+                    int idx0 = readLe32(idxBuf, b * 4);
+                    int idx1 = readLe32(idxBuf, (b + 1) * 4);
+                    boolean plain = (idx0 & 0x80000000) != 0;
+                    long pos0 = (idx0 & 0x7FFFFFFFL) << align;
+                    long pos1 = (idx1 & 0x7FFFFFFFL) << align;
+                    int readLen = (int) (pos1 - pos0);
+                    raf.seek(pos0);
+                    if (plain) {
+                        raf.readFully(outBuf, 0, blockSize);
+                        out.write(outBuf, 0, blockSize);
+                    } else {
+                        raf.readFully(inBuf, 0, readLen);
+                        inflater.reset();
+                        inflater.setInput(inBuf, 0, readLen);
+                        int n = inflater.inflate(outBuf, 0, blockSize);
+                        out.write(outBuf, 0, n);
+                    }
+                    int pct = (b * 95) / Math.max(1, totalBlocks);
+                    if (pct != lastPct) {
+                        lastPct = pct;
+                        updateProgressUi(String.format(Locale.US, "Descomprimiendo CSO... %d%%", pct), pct);
+                    }
+                }
+                inflater.end();
+                out.getFD().sync();
+            }
+        } finally {
+            if (tmpCso.exists()) {
+                tmpCso.delete();
+            }
+        }
+    }
+
+    private static int readLe32(byte[] b, int off) {
+        return (b[off] & 0xFF)
+                | ((b[off + 1] & 0xFF) << 8)
+                | ((b[off + 2] & 0xFF) << 16)
+                | ((b[off + 3] & 0xFF) << 24);
+    }
+
+    private static class IsoInspectionResult {
+        boolean validIso9660 = false;
+        boolean extractedElf = false;
+        String discId = null;
+        String sha1 = null;
+    }
+
+    private static IsoInspectionResult inspectAndExtractIso(File isoFile, File outElfFile) throws Exception {
+        IsoInspectionResult res = new IsoInspectionResult();
+        try (RandomAccessFile raf = new RandomAccessFile(isoFile, "r")) {
+            if (raf.length() < 17L * 2048L) {
+                return res;
+            }
+            byte[] pvd = new byte[2048];
+            boolean foundPvd = false;
+            for (int sec = 16; sec <= 31; sec++) {
+                if ((long) (sec + 1) * 2048L > raf.length()) break;
+                raf.seek((long) sec * 2048L);
+                raf.readFully(pvd);
+                if (pvd[1] == 'C' && pvd[2] == 'D' && pvd[3] == '0' && pvd[4] == '0' && pvd[5] == '1') {
+                    if ((pvd[0] & 0xFF) == 1) {
+                        foundPvd = true;
+                        break;
+                    } else if ((pvd[0] & 0xFF) == 255) {
+                        break;
+                    }
+                }
+            }
+            if (!foundPvd) {
+                return res;
+            }
+            res.validIso9660 = true;
+
+            int rootLba = readLe32(pvd, 156 + 2);
+            int rootSize = readLe32(pvd, 156 + 10);
+            if (rootSize <= 0 || rootSize > (2 << 20)) {
+                return res;
+            }
+            byte[] dir = new byte[rootSize];
+            raf.seek((long) rootLba * 2048L);
+            raf.readFully(dir);
+
+            int o = 0;
+            while (o < dir.length) {
+                int len = dir[o] & 0xFF;
+                if (len == 0) {
+                    o = ((o / 2048) + 1) * 2048;
+                    continue;
+                }
+                if (o + len > dir.length || len < 34) {
+                    break;
+                }
+                int nameLen = dir[o + 32] & 0xFF;
+                if (nameLen <= len - 33) {
+                    String id = new String(dir, o + 33, nameLen, StandardCharsets.US_ASCII);
+                    int sc = id.indexOf(';');
+                    if (sc >= 0) {
+                        id = id.substring(0, sc);
+                    }
+                    id = id.trim();
+                    int flags = dir[o + 25] & 0xFF;
+                    long fLba = readLe32(dir, o + 2) & 0xFFFFFFFFL;
+                    long fSize = readLe32(dir, o + 10) & 0xFFFFFFFFL;
+
+                    if ((flags & 2) == 0 && id.equalsIgnoreCase("SYSTEM.CNF") && fSize > 0 && fSize <= 4096) {
+                        byte[] cnf = new byte[(int) fSize];
+                        raf.seek(fLba * 2048L);
+                        raf.readFully(cnf);
+                        String cnfStr = new String(cnf, StandardCharsets.US_ASCII);
+                        int cdromIdx = cnfStr.toUpperCase(Locale.US).indexOf("CDROM0:");
+                        if (cdromIdx >= 0) {
+                            int endIdx = cnfStr.indexOf(';', cdromIdx);
+                            if (endIdx < 0) endIdx = cnfStr.indexOf('\n', cdromIdx);
+                            if (endIdx < 0) endIdx = cnfStr.length();
+                            String bootPath = cnfStr.substring(cdromIdx + 7, endIdx).replace('\\', '/').replace("/", "").trim();
+                            if (!bootPath.isEmpty()) {
+                                res.discId = bootPath;
+                            }
+                        }
+                    }
+
+                    if ((flags & 2) == 0 && id.equalsIgnoreCase("SCUS_971.97") && fSize > 0 && fSize <= (64L << 20)) {
+                        res.discId = "SCUS_971.97";
+                        raf.seek(fLba * 2048L);
+                        MessageDigest md = MessageDigest.getInstance("SHA-1");
+                        try (FileOutputStream fos = new FileOutputStream(outElfFile)) {
+                            byte[] buf = new byte[128 * 1024];
+                            long rem = fSize;
+                            while (rem > 0) {
+                                int toRead = (int) Math.min(buf.length, rem);
+                                int r = raf.read(buf, 0, toRead);
+                                if (r <= 0) {
+                                    throw new Exception("Fin de archivo inesperado leyendo SCUS_971.97");
+                                }
+                                fos.write(buf, 0, r);
+                                md.update(buf, 0, r);
+                                rem -= r;
+                            }
+                            fos.getFD().sync();
+                        }
+                        byte[] digest = md.digest();
+                        StringBuilder sb = new StringBuilder(40);
+                        for (byte b : digest) {
+                            sb.append(String.format(Locale.US, "%02x", b & 0xFF));
+                        }
+                        res.sha1 = sb.toString();
+                        res.extractedElf = true;
+                    }
+                }
+                o += len;
+            }
+        }
+        return res;
+    }
+
+    private void launchNativeGame() {
+        if (!isConfiguredAndValid()) {
+            refreshState();
+            return;
+        }
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String isoPath = prefs.getString(KEY_ISO_PATH, "");
+        File elfFile = new File(getFilesDir(), "SCUS_971.97");
+        File assetsDir = new File(getFilesDir(), "assets");
+        String dataDir = getFilesDir().getAbsolutePath();
+
+        try {
+            Os.setenv("PS2X_BOOT_ELF", elfFile.getAbsolutePath(), true);
+            Os.setenv("PS2X_CD_IMAGE", isoPath, true);
+            Os.setenv("WOTM_ISO", isoPath, true);
+            Os.setenv("WOTM_ASSET_DIR", assetsDir.getAbsolutePath(), true);
+            Os.setenv("HOME", dataDir, true);
+            Os.setenv("XDG_DATA_HOME", dataDir, true);
+            Os.setenv("PS2X_NO_VU1", "1", true);
+            Os.setenv("PS2X_NO_VIF1", "1", true);
+            Os.setenv("PS2X_NO_GS", "1", true);
+            Os.setenv("PS2X_SCENE", "1", true);
+
+            // Read user settings or defaults
+            String res = prefs.getString(KEY_RES, "540");
+            String hz = prefs.getString(KEY_HZ, "60");
+            String interp = prefs.getString(KEY_INTERP, "0");
+            String gsTrunc = prefs.getString(KEY_GSTRUNC, "0");
+            String texFilter = prefs.getString(KEY_TEXFILTER, "0");
+            String lockToggle = prefs.getString(KEY_LOCKTOGGLE, "1");
+            String fmv = prefs.getString(KEY_FMV, "1");
+            String hudShow = prefs.getString(KEY_HUD_SHOW, "1");
+            String hudScale = prefs.getString(KEY_HUD_SCALE, "1.0");
+            String hudOpacity = prefs.getString(KEY_HUD_OPACITY, "0.85");
+            String announcer = prefs.getString(KEY_ANNOUNCER, "2");
+            String enemyBars = prefs.getString(KEY_ENEMYBARS, "1");
+
+            // Cinemáticas .PSS con decodificador nativo o salto
+            try { Os.unsetenv("PS2X_SKIP_MOVIES"); } catch (Exception ignored) { }
+            try { Os.unsetenv("PS2X_SKIP_CMOVIE"); } catch (Exception ignored) { }
+            if ("1".equals(fmv)) {
+                Os.setenv("PS2X_FMV", "1", true);
+                Os.setenv("WOTM_SKIPINTRO", "0", true);
+            } else {
+                Os.setenv("PS2X_SKIP_MOVIES", "1", true);
+                Os.setenv("PS2X_SKIP_CMOVIE", "1", true);
+                Os.setenv("WOTM_SKIPINTRO", "1", true);
+            }
+
+            // Rendimiento y gráficos
+            Os.setenv("WOTM_RES", res, true);
+            Os.setenv("WOTM_HZ", hz, true);
+            Os.setenv("WOTM_INTERP", interp, true);
+            Os.setenv("WOTM_GSTRUNC", gsTrunc, true);
+            Os.setenv("WOTM_TEXFILTER", texFilter, true);
+
+            // Controles
+            Os.setenv("WOTM_LOCKTOGGLE", lockToggle, true);
+            Os.setenv("WOTM_CAMERA", "0", true); // Cámara clásica PS2 (1 stick en móvil; evita órbita que exige stick derecho)
+            Os.setenv("WOTM_HUD_SHOW", hudShow, true);
+            Os.setenv("WOTM_HUD_SCALE", hudScale, true);
+            Os.setenv("WOTM_HUD_OPACITY", hudOpacity, true);
+
+            // Gameplay & Audio
+            Os.setenv("WOTM_ANNOUNCER", announcer, true);
+            Os.setenv("WOTM_ENEMYBARS", enemyBars, true);
+            Os.setenv("WOTM_NATSEL", "0", true); // Pantalla auténtica original de selección de monstruos PS2
+        } catch (Exception e) {
+            Toast.makeText(this, "Env error: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        Intent gameIntent = new Intent(this, GameActivity.class);
+        gameIntent.putExtra("target_hz", "30".equals(prefs.getString(KEY_HZ, "60")) ? 30 : 60);
+        startActivity(gameIntent);
+    }
+}

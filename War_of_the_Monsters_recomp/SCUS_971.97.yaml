@@ -1,0 +1,896 @@
+# name: War of the Monsters (NTSC-U, SCUS-97197)
+sha1: 250e3544aa99a04a2fd45974ff7ea38c31d0fc31
+options:
+  basename: SCUS_971.97
+  target_path: SCUS_971.97.rom
+  elf_path: build/SCUS_971.97.elf
+  base_path: .
+  platform: ps2
+  compiler: EEGCC
+
+  gp_value: 0x006FF8F0
+  ld_gp_expression: cod_SDATA_START + 0x7FF0
+
+  # asm_path: asm
+  # src_path: src
+  # build_path: build
+
+  ld_script_path: SCUS_971.97.ld
+  ld_dependencies: True
+  ld_wildcard_sections: True
+  ld_bss_contains_common: True
+
+  create_asm_dependencies: True
+
+  find_file_boundaries: False
+
+  o_as_suffix: True
+
+  symbol_addrs_path:
+    - symbol_addrs.txt
+  reloc_addrs_path:
+    - reloc_addrs.txt
+
+  # undefined_funcs_auto_path: undefined_funcs_auto.txt
+  # undefined_syms_auto_path: undefined_syms_auto.txt
+
+  extensions_path: tools/splat_ext
+
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+
+  named_regs_for_c_funcs: True
+
+  section_order:
+    - .text
+    # - .vutext
+    - .data
+    - .rodata
+    - .gcc_except_table
+    - .sdata
+    - .sbss
+    - .bss
+
+  auto_link_sections:
+    - .data
+    - .rodata
+    - .gcc_except_table
+    - .sdata
+    - .sbss
+    - .bss
+
+segments:
+  - name: cod
+    type: code
+    start: 0x000000
+    vram: 0x00100000
+    bss_size: 0x1883CC
+    subalign: 4
+    align: 0x80
+    subsegments:
+      # BEGIN text TUs (tools/apply_tus.py)
+      - [0x000000, asm, crt0]  # asm, 3 funcs, name: manual
+      - [0x000100, cpp, game/ActionDispatch]  # c++, 31 funcs, name: manual
+      - [0x0012A0, cpp, game/Ai]  # c++, 46 funcs, name: guess
+      - [0x002BB8, cpp, game/AiAction]  # c++, 30 funcs, name: manual
+      - [0x003760, asm, game/Ai_2]  # c++, 7 funcs, name: guess
+      - [0x005660, cpp, game/AiBrain]  # c++, 4 funcs, name: guess
+      - [0x005BE0, cpp, game/AiGrapple]  # c++, 19 funcs, name: manual
+      - [0x0062B0, cpp, game/AiPadClips]  # c++, 5 funcs, name: guess
+      - [0x006518, cpp, game/AiPathNet]  # c++, 8 funcs, name: guess
+      - [0x006C88, cpp, game/AiPathFinder]  # c++, 12 funcs, name: guess
+      - [0x0074D0, cpp, game/AiPathTool]  # c++, 7 funcs, name: guess
+      - [0x007A40, cpp, game/AiReflex]  # c++, 145 funcs, name: manual
+      - [0x00DC08, asm, game/AiReset]  # c++, 6 funcs, name: guess
+      - [0x00EFC0, cpp, game/AiScript3Mile]  # c++, 7 funcs, name: guess
+      - [0x00F6F0, cpp, game/AiSeek]  # c++, 96 funcs, name: manual
+      - [0x013CA8, cpp, game/AiTweaks]  # c++, 3 funcs, name: guess
+      - [0x013D38, cpp, game/AiNavigator]  # c++, 51 funcs, name: guess
+      - [0x017B58, asm, game/airport]  # c++, 19 funcs, name: guess
+      - [0x0198F0, cpp, game/AnimContact]  # c++, 9 funcs, name: guess
+      - [0x019D00, asm, game/BigShotLevel]  # c++, 16 funcs, name: guess
+      - [0x01B500, cpp, game/BoneSpring]  # c++, 2 funcs, name: guess
+      - [0x01B790, cpp, game/Cameras]  # c++, 47 funcs, name: guess
+      - [0x0213F0, asm, game/canyon2]  # c++, 13 funcs, name: manual
+      - [0x022568, cpp, game/CarPickup]  # c++, 11 funcs, name: guess
+      - [0x022958, cpp, game/central]  # c++, 3 funcs, name: guess
+      - [0x022A80, asm, game/charreset]  # c++, 4 funcs, name: guess
+      - [0x026620, asm, game/charreset_2]  # c++, 1 funcs, name: guess
+      - [0x02B158, cpp, game/collision]  # c++, 6 funcs, name: manual
+      - [0x02DFA8, cpp, game/CrushLevel]  # c++, 5 funcs, name: guess
+      - [0x02E418, cpp, game/db]  # c++, 4 funcs, name: guess
+      - [0x02EAC8, cpp, game/DodgeBallLevel]  # c++, 5 funcs, name: guess
+      - [0x02F1B8, cpp, game/Debris]  # c++, 10 funcs, name: guess
+      - [0x030280, cpp, game/Destructible]  # c++, 19 funcs, name: guess
+      - [0x031160, cpp, game/EnemyInfo]  # c++, 3 funcs, name: guess
+      - [0x031918, cpp, game/FinalBoss]  # c++, 12 funcs, name: guess
+      - [0x0343E8, cpp, game/FireBreath]  # c++, 7 funcs, name: guess
+      - [0x034A10, asm, game/PedGroup]  # c++, 18 funcs, name: guess
+      - [0x036558, cpp, game/TheGame]  # c++, 39 funcs, name: guess
+      - [0x03A000, cpp, game/GamePad]  # c++, 2 funcs, name: guess
+      - [0x03A538, cpp, game/GamePadClipPlayer]  # c++, 2 funcs, name: guess
+      - [0x03A628, asm, game/GlobalReset]  # c++, 4 funcs, name: guess
+      - [0x03B410, cpp, game/Grapple]  # c++, 27 funcs, name: manual
+      - [0x03CD38, cpp, game/GrappleOHAttack]  # c++, 16 funcs, name: manual
+      - [0x03DD00, cpp, game/GrappleThrow]  # c++, 17 funcs, name: manual
+      - [0x03E928, cpp, game/HeliPickup]  # c++, 12 funcs, name: guess
+      - [0x03F6A0, cpp, game/HeliVehicle]  # c++, 10 funcs, name: guess
+      - [0x03FD40, asm, game/HeliVehicleNav]  # c++, 25 funcs, name: guess
+      - [0x041608, cpp, game/HomingBug]  # c++, 25 funcs, name: guess
+      - [0x043038, cpp, game/Hud]  # c++, 26 funcs, name: guess
+      - [0x047160, cpp, game/Interactives]  # c++, 10 funcs, name: guess
+      - [0x047450, cpp, game/island]  # c++, 7 funcs, name: guess
+      - [0x047B68, asm, game/McFile]  # c++, 59 funcs, name: manual
+      - [0x049FC0, asm, game/McPage]  # c++, 70 funcs, name: manual
+      - [0x04CA30, asm, game/MilitaryFormation]  # c++, 24 funcs, name: manual
+      - [0x04D8E8, cpp, game/MilitaryPickup]  # c++, 13 funcs, name: guess
+      - [0x04DAB0, cpp, game/MissileTruckPickup]  # c++, 16 funcs, name: guess
+      - [0x04E590, cpp, game/MonkeyChains]  # c++, 4 funcs, name: guess
+      - [0x04EA90, cpp, game/MonsterStates]  # c++, 263 funcs, name: manual
+      - [0x05B3E0, cpp, game/Monster]  # c++, 261 funcs, name: manual
+      - [0x063CF8, cpp, game/MonsterAnimBlend]  # c++, 18 funcs, name: manual
+      - [0x064778, cpp, game/MonsterDynamics]  # c++, 21 funcs, name: guess
+      - [0x065AC0, cpp, game/MonsterInit]  # c++, 8 funcs, name: manual
+      - [0x0676C8, asm, game/MonsterMc]  # c++, 144 funcs, name: manual
+      - [0x06D208, cpp, game/MonsterMeters]  # c++, 15 funcs, name: manual
+      - [0x06D7C0, cpp, game/MonsterTriggers]  # c++, 11 funcs, name: manual
+      - [0x06E088, cpp, game/MonsterTweaks]  # c++, 5 funcs, name: guess
+      - [0x06E158, cpp, game/MovementStates]  # c++, 95 funcs, name: manual
+      - [0x076DF0, cpp, game/OgreMace]  # c++, 4 funcs, name: guess
+      - [0x077680, cpp, game/PadFlags]  # c++, 21 funcs, name: guess
+      - [0x078D58, asm, game/PadFlags_2]  # c++, 4 funcs, name: guess
+      - [0x07AEF8, asm, game/PadFlags_3]  # c++, 4 funcs, name: guess
+      - [0x07CFD0, asm, game/PadFlags_4]  # c++, 4 funcs, name: guess
+      - [0x07ECC8, cpp, game/PathNet]  # c++, 5 funcs, name: guess
+      - [0x07F0B8, cpp, game/PathTool]  # c++, 7 funcs, name: guess
+      - [0x07F3D0, cpp, game/Pickup]  # c++, 78 funcs, name: guess
+      - [0x0833C8, cpp, game/PlantBoss]  # c++, 27 funcs, name: manual
+      - [0x086AA8, cpp, game/PowerUps]  # c++, 29 funcs, name: guess
+      - [0x088100, cpp, game/PowerUpTool]  # c++, 7 funcs, name: guess
+      - [0x088300, cpp, game/rt]  # c++, 9 funcs, name: guess
+      - [0x089030, cpp, game/reset]  # c++, 5 funcs, name: guess
+      - [0x089570, asm, game/RigidDebris]  # c++, 15 funcs, name: guess
+      - [0x08A4B0, asm, game/RigidPickup]  # c++, 37 funcs, name: guess
+      - [0x08D378, asm, game/sanfran]  # c++, 8 funcs, name: manual
+      - [0x08DAE8, cpp, game/screen]  # c++, 55 funcs, name: guess
+      - [0x0A66B8, cpp, game/Shell]  # c++, 62 funcs, name: guess
+      - [0x0AC3E0, asm, game/ShellFinished]  # c++, 24 funcs, name: manual
+      - [0x0B0418, cpp, game/ShellRtLoop]  # c++, 4 funcs, name: guess
+      - [0x0B06D8, asm, game/ShockWave]  # c++, 7 funcs, name: guess
+      - [0x0B1840, cpp, game/Sound]  # c++, 268 funcs, name: manual
+      - [0x0C17A8, asm, game/StreamingSoundManager]  # c++, 44 funcs, name: guess
+      - [0x0C4A38, cpp, game/SpecialStates]  # c++, 148 funcs, name: manual
+      - [0x0CE4A0, cpp, game/SpecFxAnim]  # c++, 14 funcs, name: guess
+      - [0x0CEA30, cpp, game/StartPoints]  # c++, 6 funcs, name: guess
+      - [0x0CEB78, cpp, game/StartPointTool]  # c++, 9 funcs, name: guess
+      - [0x0CEE10, cpp, game/StickShaker]  # c++, 7 funcs, name: guess
+      - [0x0CF450, cpp, game/SubwayPickup]  # c++, 8 funcs, name: guess
+      - [0x0CF900, cpp, game/TankPickup]  # c++, 16 funcs, name: guess
+      - [0x0D0420, cpp, game/TankVehicle]  # c++, 2 funcs, name: guess
+      - [0x0D05C8, cpp, game/TurretPickup]  # c++, 12 funcs, name: guess
+      - [0x0D1070, asm, game/threemile]  # c++, 29 funcs, name: manual
+      - [0x0D3248, cpp, game/StateThrowBack]  # c++, 38 funcs, name: guess
+      - [0x0D6598, cpp, game/TokenManager]  # c++, 9 funcs, name: guess
+      - [0x0D6AD8, cpp, game/tokyo]  # c++, 12 funcs, name: guess
+      - [0x0D74D8, cpp, game/ufo]  # c++, 3 funcs, name: guess
+      - [0x0D7708, asm, game/UfoNav]  # c++, 17 funcs, name: guess
+      - [0x0D8560, cpp, game/UfoPickup]  # c++, 13 funcs, name: guess
+      - [0x0D93D8, cpp, game/ui]  # c++, 16 funcs, name: guess
+      - [0x0DAF08, asm, game/uidev]  # c++, 81 funcs, name: manual
+      - [0x0DD788, cpp, game/vegas]  # c++, 3 funcs, name: guess
+      - [0x0DDB28, cpp, game/Vehicle]  # c++, 10 funcs, name: guess
+      - [0x0DE0B8, asm, game/VehicleNavigator]  # c++, 27 funcs, name: guess
+      - [0x0DFF10, cpp, game/WaterGrid]  # c++, 5 funcs, name: guess
+      - [0x0E0688, cpp, game/Weapon]  # c++, 28 funcs, name: guess
+      - [0x0E5360, asm, gcc/libgcc2/do_global_dtors]  # c, 3 funcs, name: mdebug
+      - [0x0E5488, asm, gcc/libgcc2/pure_virtual]  # c, 1 funcs, name: mdebug
+      - [0x0E5490, asm, gcc/fp-bit]  # c, 15 funcs, name: mdebug
+      - [0x0E6070, asm, gcc/cp/new]  # c++, 6 funcs, name: mdebug
+      - [0x0E6120, asm, gcc/cp/new2]  # c++, 1 funcs, name: mdebug
+      - [0x0E6198, asm, gcc/cp/tinfo]  # c++, 27 funcs, name: mdebug
+      - [0x0E6868, asm, gcc/libgcc2/default_terminate]  # c, 24 funcs, name: mdebug
+      - [0x0E77D8, asm, gcc/dp-bit]  # c, 15 funcs, name: mdebug
+      - [0x0E84D0, asm, gcc/cp/exception]  # c++, 25 funcs, name: mdebug
+      - [0x0E8C28, asm, gcc/frame]  # c, 18 funcs, name: mdebug
+      - [0x0E9C58, asm, gcc/cp/tinfo2]  # c++, 41 funcs, name: mdebug
+      - [0x0EA9D8, asm, gcc/libgcc2/muldi3]  # c, 1 funcs, name: mdebug
+      - [0x0EAA38, asm, lib989snd/snd]  # c, 132 funcs, name: manual
+      - [0x0ED788, asm, common/MotionBlurAA]  # c++, 9 funcs, name: guess
+      - [0x0EE0C8, cpp, common/animation]  # c++, 72 funcs, name: manual
+      - [0x0F2070, cpp, common/AnimCurve]  # c++, 40 funcs, name: manual
+      - [0x0F6180, cpp, common/AnimQueue]  # c++, 8 funcs, name: guess
+      - [0x0F6678, cpp, common/bound]  # c++, 3 funcs, name: guess
+      - [0x0F67C0, cpp, common/chain]  # c++, 3 funcs, name: guess
+      - [0x0F6960, cpp, common/SoundBank]  # c++, 15 funcs, name: manual
+      - [0x0F74D0, cpp, common/CsPool]  # c++, 7 funcs, name: guess
+      - [0x0F78C0, cpp, common/dbs]  # c++, 5 funcs, name: guess
+      - [0x0F8A58, asm, common/disp]  # c++, 15 funcs, name: manual
+      - [0x0F9290, cpp, common/electric]  # c++, 5 funcs, name: guess
+      - [0x0FA228, cpp, common/file]  # c++, 44 funcs, name: guess
+      - [0x0FBBD8, cpp, common/fog]  # c++, 16 funcs, name: guess
+      - [0x0FC3D0, cpp, common/font]  # c++, 30 funcs, name: guess
+      - [0x0FD650, cpp, common/GsPkt]  # c++, 4 funcs, name: guess
+      - [0x0FD7F8, cpp, common/hd]  # c++, 16 funcs, name: guess
+      - [0x0FE980, cpp, common/hdHat]  # c++, 3 funcs, name: manual
+      - [0x0FEB30, cpp, common/HdIterator]  # c++, 13 funcs, name: manual
+      - [0x0FF5F8, cpp, common/hdLos]  # c++, 2 funcs, name: manual
+      - [0x0FF7F0, cpp, common/hdPoly]  # c++, 5 funcs, name: manual
+      - [0x100970, cpp, common/hdPrim]  # c++, 14 funcs, name: manual
+      - [0x1017B0, cpp, common/hdSphere]  # c++, 3 funcs, name: manual
+      - [0x101D60, cpp, common/hdTraverse]  # c++, 4 funcs, name: manual
+      - [0x102910, cpp, common/hier]  # c++, 51 funcs, name: guess
+      - [0x1052A0, cpp, common/texm]  # c++, 30 funcs, name: guess
+      - [0x108A20, cpp, common/ps]  # c++, 37 funcs, name: guess
+      - [0x109D88, cpp, common/hieri]  # c++, 3 funcs, name: manual
+      - [0x109EB8, cpp, common/hoser]  # c++, 10 funcs, name: guess
+      - [0x10A480, asm, common/IncognitoEntertainmentGS]  # c++, 11 funcs, name: guess
+      - [0x10AD60, cpp, common/input]  # c++, 29 funcs, name: guess
+      - [0x10C5D8, cpp, common/light]  # c++, 3 funcs, name: guess
+      - [0x10C6C0, cpp, common/mathf]  # c++, 84 funcs, name: guess
+      - [0x10F180, cpp, common/vu]  # c++, 6 funcs, name: guess
+      - [0x10F340, cpp, common/MemoryStack]  # c++, 5 funcs, name: manual
+      - [0x10F440, asm, common/MpegMovie]  # c++, 17 funcs, name: manual
+      - [0x110090, asm, common/movies]  # c++, 10 funcs, name: manual
+      - [0x110938, asm, common/partdraw]  # c++, 39 funcs, name: manual
+      - [0x114B38, cpp, common/particle]  # c++, 49 funcs, name: guess
+      - [0x11B9F0, cpp, common/peds]  # c++, 5 funcs, name: guess
+      - [0x11C0D8, asm, common/pkt]  # c++, 10 funcs, name: guess
+      - [0x11CBB0, cpp, common/plight]  # c++, 12 funcs, name: guess
+      - [0x11D3B8, cpp, common/PointLight]  # c++, 13 funcs, name: guess
+      - [0x11DA28, cpp, common/PointMass]  # c++, 7 funcs, name: guess
+      - [0x11DCE8, cpp, common/PointToolKit]  # c++, 15 funcs, name: guess
+      - [0x11E090, cpp, common/videocb]  # c++, 3 funcs, name: manual
+      - [0x11E3C0, cpp, common/readbuf]  # c++, 6 funcs, name: manual
+      - [0x11E4D0, cpp, common/resetcom]  # c++, 18 funcs, name: guess
+      - [0x11EF08, cpp, common/RigidBody]  # c++, 37 funcs, name: guess
+      - [0x120510, cpp, common/ScreenPolys]  # c++, 19 funcs, name: guess
+      - [0x121090, cpp, common/ShiftJIS]  # c++, 7 funcs, name: guess
+      - [0x121418, cpp, common/smooth]  # c++, 8 funcs, name: guess
+      - [0x121BB0, cpp, common/str]  # c++, 4 funcs, name: guess
+      - [0x121EF8, cpp, common/TaskManager]  # c++, 11 funcs, name: guess
+      - [0x1223B0, cpp, common/td]  # c++, 2 funcs, name: guess
+      - [0x122500, asm, common/tex]  # c++, 20 funcs, name: guess
+      - [0x123328, cpp, common/timer]  # c++, 16 funcs, name: guess
+      - [0x123858, cpp, common/tod]  # c++, 25 funcs, name: guess
+      - [0x125708, asm, common/blit]  # c++, 11 funcs, name: guess
+      - [0x126370, asm, common/vi]  # c++, 18 funcs, name: guess
+      - [0x127380, asm, common/videodec]  # c++, 23 funcs, name: manual
+      - [0x127BD8, cpp, common/view]  # c++, 56 funcs, name: guess
+      - [0x129A28, cpp, common/vo]  # c++, 9 funcs, name: guess
+      - [0x129C08, cpp, common/zip]  # c++, 14 funcs, name: guess
+      - [0x12B7E0, cpp, common/audio]  # c++, 13 funcs, name: guess
+      - [0x12BEE0, cpp, common/bsp]  # c++, 7 funcs, name: guess
+      - [0x12C348, cpp, common/CsColor]  # c++, 8 funcs, name: guess
+      - [0x12C488, cpp, common/ColGrid]  # c++, 5 funcs, name: manual
+      - [0x12C5E8, cpp, common/ctx]  # c++, 2 funcs, name: guess
+      - [0x12C688, cpp, common/DebugDraw]  # c++, 12 funcs, name: guess
+      - [0x12CCD0, cpp, common/GenRand]  # c++, 4 funcs, name: guess
+      - [0x12CFF8, cpp, common/ilnk]  # c++, 4 funcs, name: guess
+      - [0x12D140, asm, newlib/libm/math/sf_atan]  # c, 1 funcs, name: mdebug
+      - [0x12D3E8, asm, newlib/libm/math/sf_ceil]  # c, 1 funcs, name: mdebug
+      - [0x12D4C0, asm, newlib/libm/math/sf_cos]  # c, 1 funcs, name: mdebug
+      - [0x12D5A8, asm, newlib/libm/math/sf_fabs]  # c, 1 funcs, name: mdebug
+      - [0x12D5C8, asm, newlib/libm/math/sf_sin]  # c, 1 funcs, name: mdebug
+      - [0x12D6B8, asm, newlib/libm/math/sf_tan]  # c, 1 funcs, name: mdebug
+      - [0x12D740, asm, newlib/libm/math/wf_acos]  # c, 1 funcs, name: mdebug
+      - [0x12D840, asm, newlib/libm/math/wf_asin]  # c, 1 funcs, name: mdebug
+      - [0x12D940, asm, newlib/libm/math/wf_atan2]  # c, 1 funcs, name: mdebug
+      - [0x12DA68, asm, newlib/libm/math/wf_pow]  # c, 1 funcs, name: mdebug
+      - [0x12DF70, asm, newlib/libm/math/wf_sqrt]  # c, 1 funcs, name: mdebug
+      - [0x12E088, asm, newlib/libm/math/ef_acos]  # c, 1 funcs, name: mdebug
+      - [0x12E4B8, asm, newlib/libm/math/ef_asin]  # c, 1 funcs, name: mdebug
+      - [0x12E858, asm, newlib/libm/math/ef_atan2]  # c, 1 funcs, name: mdebug
+      - [0x12EB40, asm, newlib/libm/math/ef_pow]  # c, 1 funcs, name: mdebug
+      - [0x12F3D0, asm, newlib/libm/math/ef_rem_pio2]  # c, 1 funcs, name: mdebug
+      - [0x12F7B0, asm, newlib/libm/math/ef_sqrt]  # c, 1 funcs, name: mdebug
+      - [0x12F8E8, asm, newlib/libm/math/kf_cos]  # c, 1 funcs, name: mdebug
+      - [0x12FA40, asm, newlib/libm/math/kf_rem_pio2]  # c, 1 funcs, name: mdebug
+      - [0x130390, asm, newlib/libm/math/kf_sin]  # c, 1 funcs, name: mdebug
+      - [0x130498, asm, newlib/libm/math/kf_tan]  # c, 1 funcs, name: mdebug
+      - [0x130730, asm, newlib/libm/common/s_matherr]  # c, 1 funcs, name: mdebug
+      - [0x130758, asm, newlib/libm/common/s_rint]  # c, 1 funcs, name: mdebug
+      - [0x130958, asm, newlib/libm/common/sf_finite]  # c, 1 funcs, name: mdebug
+      - [0x130980, asm, newlib/libm/math/sf_floor]  # c, 1 funcs, name: mdebug
+      - [0x130A68, asm, newlib/libm/math/sf_isnan]  # c, 1 funcs, name: mdebug
+      - [0x130A90, asm, newlib/libm/common/sf_scalbn]  # c, 1 funcs, name: mdebug
+      - [0x130BF0, asm, newlib/libm/common/sf_copysign]  # c, 1 funcs, name: mdebug
+      - [0x130C20, asm, sce/libgraph/vu]  # c, 2 funcs, name: mdebug
+      - [0x130D50, asm, sce/libgraph/graphdev]  # c, 2 funcs, name: mdebug
+      - [0x130EF0, asm, sce/libgraph/graphdev_sceGsSetDefDispEnv]  # c, 1 funcs, name: mdebug
+      - [0x131160, asm, sce/libgraph/graphdev_sceGsSetDefDrawEnv]  # c, 1 funcs, name: mdebug
+      - [0x131348, asm, sce/libgraph/graphdev_sceGsSetDefClear]  # c, 1 funcs, name: mdebug
+      - [0x131450, asm, sce/libgraph/graphdev_sceGsSyncV]  # c, 1 funcs, name: mdebug
+      - [0x1314E8, asm, sce/libgraph/graphdev_sceGsSetDefLoadImage]  # c, 1 funcs, name: mdebug
+      - [0x1316D0, asm, sce/libgraph/graphdev_sceGsSetDefStoreImage]  # c, 1 funcs, name: mdebug
+      - [0x131810, asm, sce/libgraph/graphdev_sceGsExecLoadImage]  # c, 1 funcs, name: mdebug
+      - [0x131990, asm, sce/libgraph/graphdev_sceGsExecStoreImage]  # c, 1 funcs, name: mdebug
+      - [0x132020, asm, sce/libgraph/graphdev_sceGsSyncVCallback]  # c, 1 funcs, name: mdebug
+      - [0x1320C0, asm, sce/libgraph/graphdev_sceGsSetHalfOffset]  # c, 1 funcs, name: mdebug
+      - [0x132148, asm, sce/libgraph/graphdev_sceGsSetDefDrawEnv2]  # c, 1 funcs, name: mdebug
+      - [0x132328, asm, sce/libgraph/graphdev_sceGsSetHalfOffset2]  # c, 1 funcs, name: mdebug
+      - [0x1323B0, asm, sce/libgraph/graphdev_sceGszbufaddr]  # c, 1 funcs, name: mdebug
+      - [0x132478, asm, sce/libpad/libpad]  # c, 30 funcs, name: mdebug
+      - [0x133820, asm, sce/libmc/libmc]  # c, 26 funcs, name: mdebug
+      - [0x134FD8, asm, sce/libmpeg/pack]  # c, 8 funcs, name: mdebug
+      - [0x135DE0, asm, sce/libmpeg/mpeg]  # c, 35 funcs, name: mdebug
+      - [0x136920, asm, sce/libmpeg/init]  # c, 19 funcs, name: mdebug
+      - [0x137400, asm, sce/libmpeg/defhandler]  # c, 2 funcs, name: mdebug
+      - [0x137420, asm, sce/libmpeg/mpc]  # c, 64 funcs, name: mdebug
+      - [0x13C038, asm, sce/libmpeg/csc]  # c, 5 funcs, name: mdebug
+      - [0x13C7F8, asm, sce/libmpeg/bit]  # c, 7 funcs, name: mdebug
+      - [0x13CA08, asm, sce/libipu/libipu]  # c, 5 funcs, name: mdebug
+      - [0x13CD78, asm, sce/libipu/ipuinit]  # c, 2 funcs, name: mdebug
+      - [0x13D018, asm, sce/libcdvd/eecdvd]  # c, 21 funcs, name: mdebug
+      - [0x13E330, asm, sce/libcdvd/eecdvd_sceCdGetReadPos]  # c, 1 funcs, name: mdebug
+      - [0x13E360, asm, sce/libcdvd/eecdvd_sceCdRead]  # c, 1 funcs, name: mdebug
+      - [0x13E540, asm, sce/libcdvd/eecdvd_sceCdGetError]  # c, 1 funcs, name: mdebug
+      - [0x13E5D8, asm, sce/libcdvd/eecdvd_sceCdBreak]  # c, 1 funcs, name: mdebug
+      - [0x13E690, asm, sce/libcdvd/eecdvd_sceCdReadClock]  # c, 1 funcs, name: mdebug
+      - [0x13E788, asm, sce/libcdvd/eecdvd_sceCdStInit]  # c, 10 funcs, name: mdebug
+      - [0x13EC68, asm, newlib/libc/stdlib/abort]  # c, 1 funcs, name: mdebug
+      - [0x13EC88, asm, newlib/libc/stdlib/atoi]  # c, 1 funcs, name: mdebug
+      - [0x13ECB0, asm, newlib/libc/errno/errno]  # c, 1 funcs, name: mdebug
+      - [0x13ECC0, asm, newlib/libc/stdlib/exit]  # c, 1 funcs, name: mdebug
+      - [0x13ED70, asm, newlib/libc/stdlib/malloc]  # c, 2 funcs, name: mdebug
+      - [0x13EDA8, asm, newlib/libc/stdlib/mallocr]  # c, 2 funcs, name: mdebug
+      - [0x13F778, asm, newlib/libc/machine/r5900/memcpy]  # asm, 1 funcs, name: mdebug
+      - [0x13F828, asm, newlib/libc/machine/r5900/memset]  # asm, 1 funcs, name: mdebug
+      - [0x13F8E8, asm, newlib/libc/stdlib/mlock]  # c, 2 funcs, name: mdebug
+      - [0x13F8F8, asm, newlib/libc/stdio/printf]  # c, 2 funcs, name: mdebug
+      - [0x13F988, asm, newlib/libc/stdlib/rand]  # c, 2 funcs, name: mdebug
+      - [0x13F9C8, asm, newlib/libc/reent/sbrkr]  # c, 1 funcs, name: mdebug
+      - [0x13FA28, asm, newlib/libc/signal/signal]  # c, 8 funcs, name: mdebug
+      - [0x13FD78, asm, newlib/libc/reent/signalr]  # c, 2 funcs, name: mdebug
+      - [0x13FDF8, asm, newlib/libc/stdio/sprintf]  # c, 2 funcs, name: mdebug
+      - [0x13FED0, asm, newlib/libc/machine/r5900/strcat]  # asm, 1 funcs, name: mdebug
+      - [0x13FFFC, asm, newlib/libc/machine/r5900/strchr]  # asm, 1 funcs, name: mdebug
+      - [0x14018C, asm, newlib/libc/machine/r5900/strcmp]  # asm, 1 funcs, name: mdebug
+      - [0x1402D0, asm, newlib/libc/machine/r5900/strcpy]  # asm, 1 funcs, name: mdebug
+      - [0x1403E4, asm, newlib/libc/machine/r5900/strlen]  # asm, 1 funcs, name: mdebug
+      - [0x140520, asm, newlib/libc/machine/r5900/strncat]  # asm, 1 funcs, name: mdebug
+      - [0x1406D0, asm, newlib/libc/machine/r5900/strncmp]  # asm, 1 funcs, name: mdebug
+      - [0x140888, asm, newlib/libc/machine/r5900/strncpy]  # asm, 1 funcs, name: mdebug
+      - [0x140A48, asm, newlib/libc/string/strpbrk]  # c, 1 funcs, name: mdebug
+      - [0x140AB0, asm, newlib/libc/stdlib/strtol]  # c, 2 funcs, name: mdebug
+      - [0x140D20, asm, newlib/libc/stdio/vfprintf]  # c, 6 funcs, name: mdebug
+      - [0x142640, asm, newlib/libc/stdio/wsetup]  # c, 1 funcs, name: mdebug
+      - [0x142750, asm, newlib/libc/stdlib/dtoa]  # c, 2 funcs, name: mdebug
+      - [0x143B38, asm, newlib/libc/stdio/fflush]  # c, 1 funcs, name: mdebug
+      - [0x143C40, asm, newlib/libc/stdio/findfp]  # c, 6 funcs, name: mdebug
+      - [0x143E98, asm, newlib/libc/stdlib/mallocr_2]  # c, 2 funcs, name: mdebug
+      - [0x144328, asm, newlib/libc/stdio/fvwrite]  # c, 1 funcs, name: mdebug
+      - [0x144700, asm, newlib/libc/stdio/fwalk]  # c, 1 funcs, name: mdebug
+      - [0x144798, asm, newlib/libc/locale/locale]  # c, 4 funcs, name: mdebug
+      - [0x144888, asm, newlib/libc/stdio/makebuf]  # c, 1 funcs, name: mdebug
+      - [0x1449D8, asm, newlib/libc/stdlib/mbtowc_r]  # c, 1 funcs, name: mdebug
+      - [0x144A14, asm, newlib/libc/machine/r5900/memchr]  # asm, 1 funcs, name: mdebug
+      - [0x144AF4, asm, newlib/libc/machine/r5900/memmove]  # asm, 1 funcs, name: mdebug
+      - [0x144BF8, asm, newlib/libc/stdlib/mprec]  # c, 17 funcs, name: mdebug
+      - [0x145C18, asm, newlib/libm/math/s_isinf]  # c, 1 funcs, name: mdebug
+      - [0x145C60, asm, newlib/libm/math/s_isnan]  # c, 1 funcs, name: mdebug
+      - [0x145C98, asm, newlib/libc/stdio/stdio]  # c, 4 funcs, name: mdebug
+      - [0x145E08, asm, newlib/libc/reent/writer]  # c, 1 funcs, name: mdebug
+      - [0x145E68, asm, newlib/libc/stdlib/mallocr_3]  # c, 1 funcs, name: mdebug
+      - [0x145F28, asm, newlib/libc/reent/closer]  # c, 1 funcs, name: mdebug
+      - [0x145F80, asm, newlib/libc/reent/fstatr]  # c, 1 funcs, name: mdebug
+      - [0x145FE0, asm, newlib/libc/reent/lseekr]  # c, 1 funcs, name: mdebug
+      - [0x146040, asm, newlib/libc/reent/readr]  # c, 1 funcs, name: mdebug
+      - [0x1460C0, asm, sce/libkernl/klib]  # asm, 138 funcs, name: mdebug
+      - [0x146960, asm, sce/libkernl/glue]  # c, 16 funcs, name: mdebug
+      - [0x146C98, asm, sce/libkernl/cache]  # c, 6 funcs, name: mdebug
+      - [0x146F18, asm, sce/libkernl/intr]  # c, 13 funcs, name: mdebug
+      - [0x147278, asm, sce/libkernl/thread]  # c, 5 funcs, name: mdebug
+      - [0x1475D8, asm, sce/libkernl/tty]  # c, 7 funcs, name: mdebug
+      - [0x147AF8, asm, sce/libkernl/kprintf]  # c, 8 funcs, name: mdebug
+      - [0x148470, asm, sce/libkernl/sifcmd]  # c, 16 funcs, name: mdebug
+      - [0x148BB8, asm, sce/libkernl/sifrpc]  # c, 22 funcs, name: mdebug
+      - [0x149B18, asm, sce/libkernl/filestub]  # c, 40 funcs, name: mdebug
+      - [0x14D1B0, asm, sce/libkernl/iopheap]  # c, 6 funcs, name: mdebug
+      - [0x14D4B0, asm, sce/libkernl/eeloadfile]  # c, 18 funcs, name: mdebug
+      - [0x14E210, asm, sce/libkernl/iopreset]  # c, 4 funcs, name: mdebug
+      - [0x14E4C0, asm, sce/libkernl/diei]  # c, 2 funcs, name: mdebug
+      - [0x14E520, asm, sce/libkernl/initsys]  # c, 7 funcs, name: mdebug
+      - [0x14E660, asm, sce/libkernl/libosd]  # c, 6 funcs, name: mdebug
+      - [0x14E7E0, asm, sce/libkernl/exit]  # c, 5 funcs, name: mdebug
+      - [0x14E8F0, asm, sce/libkernl/deci2]  # c, 10 funcs, name: mdebug
+      - [0x14EAD0, asm, sce/libkernl/tlbfunc]  # c, 19 funcs, name: mdebug
+      - [0x14F000, asm, sce/libkernl/tlbtrap]  # asm, 3 funcs, name: mdebug
+      - [0x14F360, asm, gcc/libgcc2/divdi3]  # c, 1 funcs, name: mdebug
+      - [0x14FA50, asm, gcc/libgcc2/fixsfdi]  # c, 1 funcs, name: mdebug
+      - [0x14FA90, asm, gcc/libgcc2/fixunsdfdi]  # c, 1 funcs, name: mdebug
+      - [0x14FB80, asm, gcc/libgcc2/fixunssfdi]  # c, 1 funcs, name: mdebug
+      - [0x14FC78, asm, gcc/libgcc2/floatdidf]  # c, 1 funcs, name: mdebug
+      - [0x14FD10, asm, gcc/libgcc2/floatdisf]  # c, 1 funcs, name: mdebug
+      - [0x14FDF0, asm, gcc/libgcc2/moddi3]  # c, 1 funcs, name: mdebug
+      - [0x150458, asm, gcc/libgcc2/udivdi3]  # c, 1 funcs, name: mdebug
+      - [0x150A28, asm, gcc/libgcc2/umoddi3]  # c, 1 funcs, name: mdebug
+      - [0x150F68, asm, newlib/libc/machine/r5900/memcmp]  # asm, 3 funcs, name: mdebug
+      # END text TUs
+      - [0x151020, textbin, cod/151020] # .vutext
+      # BEGIN data TUs (tools/apply_tus.py)
+      - [0x15C480, data, crt0]
+      - [0x15C4C0, data, game/Ai_2]
+      - [0x15C4F0, data, game/AiPathTool]
+      - [0x160550, data, game/AiNavigator]
+      - [0x160590, data, game/airport]
+      - [0x1606A0, data, game/AnimContact]
+      - [0x1606C0, data, game/canyon2]
+      - [0x1606D0, data, game/DodgeBallLevel]
+      - [0x160720, data, game/Debris]
+      - [0x188F20, data, game/FinalBoss]
+      - [0x189400, data, game/TheGame]
+      - [0x1A26F0, data, game/HeliVehicle]
+      - [0x1A2700, data, game/HomingBug]
+      - [0x1A3000, data, game/Hud]
+      - [0x1A35F0, data, game/island]
+      - [0x1A36A0, data, game/McFile]
+      - [0x1A5840, data, game/Monster]
+      - [0x1A6C80, data, game/MonsterMc]
+      - [0x1AABC0, data, game/MonsterTriggers]
+      - [0x1AAC00, data, game/PathTool]
+      - [0x1AEC60, data, game/Pickup]
+      - [0x1AEF98, data, game/PlantBoss]
+      - [0x1AEFD0, data, game/PowerUps]
+      - [0x1AF0C0, data, game/PowerUpTool]
+      - [0x1B3120, data, game/rt]
+      - [0x1B3130, data, game/screen]
+      - [0x1B3570, data, game/Shell]
+      - [0x317F90, data, game/ShockWave]
+      - [0x319F70, data, game/Sound]
+      - [0x31A0B8, data, game/SpecFxAnim]
+      - [0x31A4F8, data, game/StartPoints]
+      - [0x31A540, data, game/StartPointTool]
+      - [0x31E5A0, data, game/StickShaker]
+      - [0x322920, data, game/TankVehicle]
+      - [0x322930, data, game/TurretPickup]
+      - [0x3229E0, data, game/threemile]
+      - [0x323CB0, data, game/tokyo]
+      - [0x323CE0, data, game/UfoPickup]
+      - [0x323D40, data, game/ui]
+      - [0x330000, data, game/uidev]
+      - [0x334450, data, gcc/libgcc2/do_global_dtors]
+      - [0x334454, data, gcc/cp/new]
+      - [0x3344F8, data, gcc/cp/new2]
+      - [0x334540, data, gcc/cp/tinfo]
+      - [0x3348C4, data, gcc/libgcc2/default_terminate]
+      - [0x334EBC, data, gcc/cp/exception]
+      - [0x335250, data, gcc/frame]
+      - [0x335258, data, gcc/cp/tinfo2]
+      - [0x335780, data, lib989snd/snd]
+      - [0x33A2C0, data, common/CsPool]
+      - [0x33A2F0, data, common/dbs]
+      - [0x33DB30, data, common/electric]
+      - [0x33DB80, data, common/file]
+      - [0x345580, data, common/fog]
+      - [0x345C80, data, common/hier]
+      - [0x40F100, data, common/texm]
+      - [0x41C600, data, common/ps]
+      - [0x44CD00, data, common/light]
+      - [0x44CF40, data, common/mathf]
+      - [0x44D950, data, common/MemoryStack]
+      - [0x44D968, data, common/MpegMovie]
+      - [0x44DB60, data, common/movies]
+      - [0x4ADD00, data, common/particle]
+      - [0x5DFC00, data, common/plight]
+      - [0x5E0580, data, common/ScreenPolys]
+      - [0x5E0680, data, common/ShiftJIS]
+      - [0x5E0718, data, common/TaskManager]
+      - [0x5E0750, data, common/tod]
+      - [0x5E12C0, data, common/view]
+      - [0x5E37B0, data, common/ctx]
+      - [0x5E3820, data, sce/libgraph/vu]
+      - [0x5E3840, data, sce/libgraph/graphdev]
+      - [0x5E3860, data, sce/libgraph/graphdev_sceGsExecStoreImage]
+      - [0x5E3870, data, sce/libpad/libpad]
+      - [0x5E38B8, data, sce/libmc/libmc]
+      - [0x5E38D0, data, sce/libmpeg/pack]
+      - [0x5E3970, data, sce/libmpeg/mpeg]
+      - [0x5E3980, data, sce/libmpeg/init]
+      - [0x5E3A00, data, sce/libmpeg/mpc]
+      - [0x5E3AB0, data, sce/libipu/ipuinit]
+      - [0x5E3B40, data, sce/libcdvd/eecdvd]
+      - [0x5E3C40, data, sce/libcdvd/eecdvd_sceCdRead]
+      - [0x5E4D40, data, sce/libcdvd/eecdvd_sceCdGetError]
+      - [0x5E55B0, data, sce/libcdvd/eecdvd_sceCdStInit]
+      - [0x5E55B8, data, newlib/libc/stdlib/malloc]
+      - [0x5E58A8, data, newlib/libc/stdlib/mallocr]
+      - [0x5E5D00, data, newlib/libc/stdio/vfprintf]
+      - [0x5E5D08, data, newlib/libc/locale/locale]
+      - [0x5E5D28, data, sce/libkernl/glue]
+      - [0x5E5D30, data, sce/libkernl/intr]
+      - [0x5E64D8, data, sce/libkernl/thread]
+      - [0x5E64DC, data, sce/libkernl/kprintf]
+      - [0x5E64E4, data, sce/libkernl/sifcmd]
+      - [0x5E64E8, data, sce/libkernl/sifrpc]
+      - [0x5E64F0, data, sce/libkernl/filestub]
+      - [0x5E6584, data, sce/libkernl/iopheap]
+      - [0x5E6588, data, sce/libkernl/eeloadfile]
+      - [0x5E6590, data, sce/libkernl/initsys]
+      - [0x5E65A8, data, sce/libkernl/libosd]
+      - [0x5E6D68, data, sce/libkernl/tlbfunc]
+      - [0x5E7484, data, newlib/libc/machine/r5900/memcmp]
+      - [0x5E7500, .rodata, game/ActionDispatch]
+      - [0x5E7598, .rodata, game/AiAction]
+      - [0x5E7720, rodata, game/Ai_2]
+      - [0x5E7A10, .rodata, game/AiBrain]
+      - [0x5E7A40, .rodata, game/AiGrapple]
+      - [0x5E7AC0, .rodata, game/AiPathTool]
+      - [0x5E7B40, .rodata, game/AiReflex]
+      - [0x5E81E0, rodata, game/AiReset]
+      - [0x5E8450, .rodata, game/AiSeek]
+      - [0x5E8810, .rodata, game/AiNavigator]
+      - [0x5E8830, rodata, game/airport]
+      - [0x5E88C0, .rodata, game/AnimContact]
+      - [0x5E8930, rodata, game/BigShotLevel]
+      - [0x5E8A28, .rodata, game/Cameras]
+      - [0x5E8AB0, rodata, game/canyon2]
+      - [0x5E8B10, .rodata, game/CarPickup]
+      - [0x5E8B90, rodata, game/charreset]
+      - [0x5E8C50, rodata, game/charreset_2]
+      - [0x5E8D70, .rodata, game/CrushLevel]
+      - [0x5E8E60, .rodata, game/db]
+      - [0x5E8E90, .rodata, game/Debris]
+      - [0x5E8F60, .rodata, game/Destructible]
+      - [0x5E8FE0, .rodata, game/FinalBoss]
+      - [0x5E90B0, .rodata, game/TheGame]
+      - [0x5E94E0, rodata, game/GlobalReset]
+      - [0x5E9590, .rodata, game/Grapple]
+      - [0x5E9650, .rodata, game/GrappleOHAttack]
+      - [0x5E9750, .rodata, game/GrappleThrow]
+      - [0x5E98C0, .rodata, game/HeliPickup]
+      - [0x5E9980, rodata, game/HeliVehicleNav]
+      - [0x5E99A0, .rodata, game/HomingBug]
+      - [0x5EA8F0, .rodata, game/Hud]
+      - [0x5EAB50, .rodata, game/Interactives]
+      - [0x5EABA0, rodata, game/McFile]
+      - [0x5EAEF0, rodata, game/McPage]
+      - [0x5EAF80, rodata, game/MilitaryFormation]
+      - [0x5EB078, .rodata, game/MilitaryPickup]
+      - [0x5EB120, .rodata, game/MissileTruckPickup]
+      - [0x5EB210, .rodata, game/MonsterStates]
+      - [0x5EBDA0, .rodata, game/Monster]
+      - [0x5EC750, rodata, game/MonsterMc]
+      - [0x5ED3F0, .rodata, game/MovementStates]
+      - [0x5ED870, .rodata, game/PathTool]
+      - [0x5ED8C0, .rodata, game/Pickup]
+      - [0x5EDC10, .rodata, game/PlantBoss]
+      - [0x5EDEC0, .rodata, game/PowerUpTool]
+      - [0x5EDEF8, .rodata, game/rt]
+      - [0x5EDF28, .rodata, game/reset]
+      - [0x5EDF50, rodata, game/RigidDebris]
+      - [0x5EDFB0, rodata, game/RigidPickup]
+      - [0x5EE060, rodata, game/sanfran]
+      - [0x5EE230, .rodata, game/screen]
+      - [0x5EF0F0, .rodata, game/Shell]
+      - [0x5EF9F0, rodata, game/ShellFinished]
+      - [0x5EFFA0, .rodata, game/Sound]
+      - [0x5F0930, rodata, game/StreamingSoundManager]
+      - [0x5F0D70, .rodata, game/SpecialStates]
+      - [0x5F1450, .rodata, game/SpecFxAnim]
+      - [0x5F1498, .rodata, game/StartPointTool]
+      - [0x5F14D8, .rodata, game/SubwayPickup]
+      - [0x5F1560, .rodata, game/TankPickup]
+      - [0x5F1640, .rodata, game/TurretPickup]
+      - [0x5F1700, rodata, game/threemile]
+      - [0x5F17B0, .rodata, game/StateThrowBack]
+      - [0x5F1A80, .rodata, game/TokenManager]
+      - [0x5F1B08, .rodata, game/tokyo]
+      - [0x5F1B60, rodata, game/UfoNav]
+      - [0x5F1B80, .rodata, game/UfoPickup]
+      - [0x5F1C60, .rodata, game/ui]
+      - [0x5F2320, rodata, game/uidev]
+      - [0x5F2820, rodata, game/VehicleNavigator]
+      - [0x5F2840, .rodata, game/Weapon]
+      - [0x5F2B80, rodata, gcc/cp/new]
+      - [0x5F2BE0, rodata, gcc/cp/tinfo]
+      - [0x5F2CE0, rodata, gcc/cp/exception]
+      - [0x5F2D30, rodata, gcc/frame]
+      - [0x5F2E10, rodata, gcc/cp/tinfo2]
+      - [0x5F2FB0, rodata, lib989snd/snd]
+      - [0x5F3150, .rodata, common/animation]
+      - [0x5F32E0, .rodata, common/AnimCurve]
+      - [0x5F3620, .rodata, common/AnimQueue]
+      - [0x5F36A0, .rodata, common/SoundBank]
+      - [0x5F37D0, .rodata, common/CsPool]
+      - [0x5F3870, .rodata, common/dbs]
+      - [0x5F3B30, .rodata, common/file]
+      - [0x5F3D80, .rodata, common/font]
+      - [0x5F3E30, .rodata, common/hdSphere]
+      - [0x5F3E50, .rodata, common/hdTraverse]
+      - [0x5F3FA0, .rodata, common/texm]
+      - [0x5F4058, .rodata, common/ps]
+      - [0x5F40B0, .rodata, common/hoser]
+      - [0x5F40D0, .rodata, common/input]
+      - [0x5F4420, .rodata, common/mathf]
+      - [0x5F4480, rodata, common/MpegMovie]
+      - [0x5F44E0, rodata, common/partdraw]
+      - [0x5F4620, .rodata, common/particle]
+      - [0x5F4720, .rodata, common/PointToolKit]
+      - [0x5F4810, .rodata, common/videocb]
+      - [0x5F4830, .rodata, common/resetcom]
+      - [0x5F4A70, .rodata, common/ShiftJIS]
+      - [0x5F4A88, .rodata, common/str]
+      - [0x5F4B40, rodata, common/blit]
+      - [0x5F4BA0, rodata, common/vi]
+      - [0x5F4BB8, rodata, common/videodec]
+      - [0x5F4C00, .rodata, common/view]
+      - [0x5F4C20, .rodata, common/zip]
+      - [0x5F57A0, .rodata, common/CsColor]
+      - [0x5F57C8, .rodata, common/ColGrid]
+      - [0x5F57E8, rodata, newlib/libm/math/sf_atan]
+      - [0x5F583C, rodata, newlib/libm/math/sf_ceil]
+      - [0x5F5840, rodata, newlib/libm/math/sf_cos]
+      - [0x5F5848, rodata, newlib/libm/math/wf_acos]
+      - [0x5F5850, rodata, newlib/libm/math/wf_asin]
+      - [0x5F5858, rodata, newlib/libm/math/wf_atan2]
+      - [0x5F5860, rodata, newlib/libm/math/wf_pow]
+      - [0x5F5880, rodata, newlib/libm/math/wf_sqrt]
+      - [0x5F5890, rodata, newlib/libm/math/ef_acos]
+      - [0x5F58C8, rodata, newlib/libm/math/ef_asin]
+      - [0x5F5904, rodata, newlib/libm/math/ef_atan2]
+      - [0x5F5920, rodata, newlib/libm/math/ef_pow]
+      - [0x5F59A8, rodata, newlib/libm/math/ef_rem_pio2]
+      - [0x5F5D68, rodata, newlib/libm/math/ef_sqrt]
+      - [0x5F5D70, rodata, newlib/libm/math/kf_cos]
+      - [0x5F5D90, rodata, newlib/libm/math/kf_rem_pio2]
+      - [0x5F5DDC, rodata, newlib/libm/math/kf_sin]
+      - [0x5F5DF8, rodata, newlib/libm/math/kf_tan]
+      - [0x5F5E50, rodata, newlib/libm/common/s_rint]
+      - [0x5F5E60, rodata, newlib/libm/math/sf_floor]
+      - [0x5F5E64, rodata, newlib/libm/common/sf_scalbn]
+      - [0x5F5E78, rodata, sce/libgraph/graphdev_sceGsSetDefDispEnv]
+      - [0x5F5EB0, rodata, sce/libgraph/graphdev_sceGsSetDefLoadImage]
+      - [0x5F5FD0, rodata, sce/libgraph/graphdev_sceGsExecLoadImage]
+      - [0x5F6010, rodata, sce/libgraph/graphdev_sceGsExecStoreImage]
+      - [0x5F61E0, rodata, sce/libpad/libpad]
+      - [0x5F6338, rodata, sce/libmc/libmc]
+      - [0x5F63A0, rodata, sce/libmpeg/pack]
+      - [0x5F63E0, rodata, sce/libmpeg/mpeg]
+      - [0x5F6488, rodata, sce/libmpeg/init]
+      - [0x5F65D0, rodata, sce/libmpeg/mpc]
+      - [0x5F6898, rodata, sce/libmpeg/csc]
+      - [0x5F68B0, rodata, sce/libcdvd/eecdvd]
+      - [0x5F6A60, rodata, sce/libcdvd/eecdvd_sceCdRead]
+      - [0x5F6A88, rodata, sce/libcdvd/eecdvd_sceCdReadClock]
+      - [0x5F6AC8, rodata, sce/libcdvd/eecdvd_sceCdStInit]
+      - [0x5F6BE8, rodata, newlib/libc/stdlib/strtol]
+      - [0x5F6D00, rodata, newlib/libc/stdio/vfprintf]
+      - [0x5F6F10, rodata, newlib/libc/stdlib/dtoa]
+      - [0x5F6F68, rodata, newlib/libc/locale/locale]
+      - [0x5F6FB0, rodata, newlib/libc/stdlib/mprec]
+      - [0x5F70D8, rodata, sce/libkernl/thread]
+      - [0x5F7100, rodata, sce/libkernl/tty]
+      - [0x5F7170, rodata, sce/libkernl/kprintf]
+      - [0x5F72D0, rodata, sce/libkernl/filestub]
+      - [0x5F7348, rodata, sce/libkernl/eeloadfile]
+      - [0x5F7350, rodata, sce/libkernl/iopreset]
+      - [0x5F7380, rodata, sce/libkernl/tlbfunc]
+      - [0x5F7400, rodata, gcc/libgcc2/divdi3]
+      - [0x5F7500, rodata, gcc/libgcc2/moddi3]
+      - [0x5F7600, rodata, gcc/libgcc2/udivdi3]
+      - [0x5F7700, rodata, gcc/libgcc2/umoddi3]
+      - [0x5F7800, gcc_except_table, crt0]
+      - [0x5F7838, gcc_except_table, gcc/cp/exception]
+      - [0x5F7900, sdata, crt0]
+      - [0x5F7904, sdata, game/ActionDispatch]
+      - [0x5F7918, sdata, game/Ai]
+      - [0x5F7940, sdata, game/AiAction]
+      - [0x5F7960, sdata, game/Ai_2]
+      - [0x5F7980, sdata, game/AiPathNet]
+      - [0x5F7988, sdata, game/AiPathFinder]
+      - [0x5F7998, sdata, game/AiPathTool]
+      - [0x5F79A8, sdata, game/AiReflex]
+      - [0x5F79C0, sdata, game/AiReset]
+      - [0x5F79D8, sdata, game/AiScript3Mile]
+      - [0x5F79E4, sdata, game/AiSeek]
+      - [0x5F7A10, sdata, game/AiTweaks]
+      - [0x5F7A14, sdata, game/AiNavigator]
+      - [0x5F7A28, sdata, game/BigShotLevel]
+      - [0x5F7A38, sdata, game/BoneSpring]
+      - [0x5F7A3C, sdata, game/Cameras]
+      - [0x5F7A48, sdata, game/canyon2]
+      - [0x5F7A64, sdata, game/collision]
+      - [0x5F7A78, sdata, game/CrushLevel]
+      - [0x5F7A90, sdata, game/DodgeBallLevel]
+      - [0x5F7AA0, sdata, game/EnemyInfo]
+      - [0x5F7AAC, sdata, game/FinalBoss]
+      - [0x5F7AC8, sdata, game/PedGroup]
+      - [0x5F7B10, sdata, game/TheGame]
+      - [0x5F7B34, sdata, game/GamePad]
+      - [0x5F7B40, sdata, game/GrappleThrow]
+      - [0x5F7B44, sdata, game/HeliPickup]
+      - [0x5F7B78, sdata, game/HeliVehicle]
+      - [0x5F7B94, sdata, game/HeliVehicleNav]
+      - [0x5F7BAC, sdata, game/HomingBug]
+      - [0x5F7BBC, sdata, game/Hud]
+      - [0x5F7C34, sdata, game/McFile]
+      - [0x5F7C90, sdata, game/McPage]
+      - [0x5F7CC8, sdata, game/MissileTruckPickup]
+      - [0x5F7CF8, sdata, game/MonsterStates]
+      - [0x5F7D00, sdata, game/Monster]
+      - [0x5F7D1C, sdata, game/MonsterDynamics]
+      - [0x5F7D30, sdata, game/MonsterMc]
+      - [0x5F7D98, sdata, game/MonsterTweaks]
+      - [0x5F7D9C, sdata, game/MovementStates]
+      - [0x5F7DC0, sdata, game/OgreMace]
+      - [0x5F7DC4, sdata, game/PathNet]
+      - [0x5F7DC8, sdata, game/PathTool]
+      - [0x5F7DD8, sdata, game/Pickup]
+      - [0x5F7DE8, sdata, game/PlantBoss]
+      - [0x5F7DFC, sdata, game/PowerUps]
+      - [0x5F7E10, sdata, game/PowerUpTool]
+      - [0x5F7E24, sdata, game/rt]
+      - [0x5F7E40, sdata, game/reset]
+      - [0x5F7E48, sdata, game/RigidPickup]
+      - [0x5F7E58, sdata, game/sanfran]
+      - [0x5F7E74, sdata, game/screen]
+      - [0x5F8180, sdata, game/Shell]
+      - [0x5F8208, sdata, game/ShellFinished]
+      - [0x5F82C0, sdata, game/ShellRtLoop]
+      - [0x5F82C8, sdata, game/Sound]
+      - [0x5F82E0, sdata, game/StreamingSoundManager]
+      - [0x5F8308, sdata, game/SpecialStates]
+      - [0x5F8314, sdata, game/SpecFxAnim]
+      - [0x5F8318, sdata, game/StartPointTool]
+      - [0x5F8330, sdata, game/TankPickup]
+      - [0x5F8368, sdata, game/TankVehicle]
+      - [0x5F8374, sdata, game/TurretPickup]
+      - [0x5F8380, sdata, game/threemile]
+      - [0x5F83B0, sdata, game/StateThrowBack]
+      - [0x5F83E0, sdata, game/tokyo]
+      - [0x5F83FC, sdata, game/ufo]
+      - [0x5F840C, sdata, game/UfoNav]
+      - [0x5F8420, sdata, game/UfoPickup]
+      - [0x5F8458, sdata, game/ui]
+      - [0x5F84F8, sdata, game/uidev]
+      - [0x5F8550, sdata, game/vegas]
+      - [0x5F855C, sdata, game/Vehicle]
+      - [0x5F8564, sdata, game/VehicleNavigator]
+      - [0x5F8578, sdata, common/MotionBlurAA]
+      - [0x5F85C8, sdata, common/animation]
+      - [0x5F85D0, sdata, common/AnimCurve]
+      - [0x5F85D8, sdata, common/SoundBank]
+      - [0x5F85E8, sdata, common/dbs]
+      - [0x5F8638, sdata, common/disp]
+      - [0x5F8668, sdata, common/electric]
+      - [0x5F8670, sdata, common/file]
+      - [0x5F86C8, sdata, common/fog]
+      - [0x5F871C, sdata, common/font]
+      - [0x5F872C, sdata, common/hd]
+      - [0x5F8738, sdata, common/hdHat]
+      - [0x5F873C, sdata, common/HdIterator]
+      - [0x5F8748, sdata, common/hdLos]
+      - [0x5F874C, sdata, common/hdPoly]
+      - [0x5F8758, sdata, common/hdPrim]
+      - [0x5F8768, sdata, common/hier]
+      - [0x5F87E0, sdata, common/texm]
+      - [0x5F881C, sdata, common/ps]
+      - [0x5F8838, sdata, common/IncognitoEntertainmentGS]
+      - [0x5F8840, sdata, common/MpegMovie]
+      - [0x5F88A0, sdata, common/movies]
+      - [0x5F88D0, sdata, common/partdraw]
+      - [0x5F88D8, sdata, common/particle]
+      - [0x5F8910, sdata, common/peds]
+      - [0x5F8918, sdata, common/plight]
+      - [0x5F8940, sdata, common/resetcom]
+      - [0x5F8958, sdata, common/ScreenPolys]
+      - [0x5F8960, sdata, common/ShiftJIS]
+      - [0x5F8968, sdata, common/str]
+      - [0x5F8998, sdata, common/tex]
+      - [0x5F89B8, sdata, common/tod]
+      - [0x5F8A70, sdata, common/blit]
+      - [0x5F8A80, sdata, common/videodec]
+      - [0x5F8A88, sdata, common/view]
+      - [0x5F8AF0, .sdata, common/zip]
+      - [0x5F8B40, sdata, common/bsp]
+      - { type: sbss, vram: 0x006F8B80, name: crt0 }
+      - { type: sbss, vram: 0x006F8B84, name: game/Ai_2 }
+      - { type: sbss, vram: 0x006F8BC8, name: game/airport }
+      - { type: sbss, vram: 0x006F8BD4, name: game/canyon2 }
+      - { type: sbss, vram: 0x006F8BE4, name: game/Destructible }
+      - { type: sbss, vram: 0x006F8BEC, name: game/FinalBoss }
+      - { type: sbss, vram: 0x006F8BF8, name: game/TheGame }
+      - { type: sbss, vram: 0x006F8BFC, name: game/HeliVehicleNav }
+      - { type: sbss, vram: 0x006F8C00, name: game/Hud }
+      - { type: sbss, vram: 0x006F8C08, name: game/island }
+      - { type: sbss, vram: 0x006F8C28, name: game/McFile }
+      - { type: sbss, vram: 0x006F8C68, name: game/PadFlags }
+      - { type: sbss, vram: 0x006F8C6C, name: game/PlantBoss }
+      - { type: sbss, vram: 0x006F8C70, name: game/RigidPickup }
+      - { type: sbss, vram: 0x006F8C74, name: game/sanfran }
+      - { type: sbss, vram: 0x006F8C84, name: game/screen }
+      - { type: sbss, vram: 0x006F8C9C, name: game/ShellFinished }
+      - { type: sbss, vram: 0x006F8CA8, name: game/threemile }
+      - { type: sbss, vram: 0x006F8CF0, name: game/tokyo }
+      - { type: sbss, vram: 0x006F8D04, name: game/ufo }
+      - { type: sbss, vram: 0x006F8D08, name: game/ui }
+      - { type: sbss, vram: 0x006F8D0C, name: game/vegas }
+      - { type: sbss, vram: 0x006F8D10, name: game/VehicleNavigator }
+      - { type: sbss, vram: 0x006F8D14, name: common/MotionBlurAA }
+      - { type: sbss, vram: 0x006F8D2C, name: common/font }
+      - { type: sbss, vram: 0x006F8D48, name: common/hdLos }
+      - { type: sbss, vram: 0x006F8D50, name: common/hdTraverse }
+      - { type: sbss, vram: 0x006F8D58, name: common/texm }
+      - { type: sbss, vram: 0x006F8D70, name: common/ps }
+      - { type: sbss, vram: 0x006F8D80, name: common/hoser }
+      - { type: sbss, vram: 0x006F8D8C, name: common/input }
+      - { type: sbss, vram: 0x006F8D90, name: common/particle }
+      - { type: sbss, vram: 0x006F8DB0, name: common/str }
+      - { type: sbss, vram: 0x006F8DB4, name: common/timer }
+      - { type: sbss, vram: 0x006F8DE8, name: common/tod }
+      - { type: sbss, vram: 0x006F8DEC, name: common/blit }
+      - { type: sbss, vram: 0x006F8DF0, name: common/view }
+      - { type: sbss, vram: 0x006F8DF4, name: common/ColGrid }
+      - { type: sbss, vram: 0x006F8EF8, name: newlib/libc/reent/sbrkr }
+      - { type: bss, vram: 0x006F8F00, name: crt0 }
+      - { type: bss, vram: 0x006F9080, name: game/ActionDispatch }
+      - { type: bss, vram: 0x006F93B0, name: game/Ai_2 }
+      - { type: bss, vram: 0x006F93C0, name: game/AiPadClips }
+      - { type: bss, vram: 0x006F9440, name: game/AiTweaks }
+      - { type: bss, vram: 0x00705540, name: game/AiNavigator }
+      - { type: bss, vram: 0x00705560, name: game/airport }
+      - { type: bss, vram: 0x007057A0, name: game/BigShotLevel }
+      - { type: bss, vram: 0x00705810, name: game/canyon2 }
+      - { type: bss, vram: 0x007059C0, name: game/Destructible }
+      - { type: bss, vram: 0x007059F0, name: game/TheGame }
+      - { type: bss, vram: 0x00709C50, name: game/Hud }
+      - { type: bss, vram: 0x0070B590, name: game/island }
+      - { type: bss, vram: 0x0070B600, name: game/McFile }
+      - { type: bss, vram: 0x00724F00, name: game/McPage }
+      - { type: bss, vram: 0x00724F50, name: game/MonsterMc }
+      - { type: bss, vram: 0x00725240, name: game/MonsterTweaks }
+      - { type: bss, vram: 0x00731340, name: game/Pickup }
+      - { type: bss, vram: 0x00731350, name: game/rt }
+      - { type: bss, vram: 0x007313C0, name: game/RigidPickup }
+      - { type: bss, vram: 0x00731420, name: game/sanfran }
+      - { type: bss, vram: 0x00731458, name: game/screen }
+      - { type: bss, vram: 0x00731500, name: game/Shell }
+      - { type: bss, vram: 0x007315B0, name: game/threemile }
+      - { type: bss, vram: 0x007317B0, name: game/tokyo }
+      - { type: bss, vram: 0x00731820, name: game/ui }
+      - { type: bss, vram: 0x00731940, name: gcc/libgcc2/do_global_dtors }
+      - { type: bss, vram: 0x00731948, name: gcc/fp-bit }
+      - { type: bss, vram: 0x00731958, name: gcc/libgcc2/default_terminate }
+      - { type: bss, vram: 0x00731978, name: gcc/dp-bit }
+      - { type: bss, vram: 0x00731990, name: gcc/frame }
+      - { type: bss, vram: 0x00731998, name: lib989snd/snd }
+      - { type: bss, vram: 0x007319F0, name: common/MotionBlurAA }
+      - { type: bss, vram: 0x007329F0, name: common/animation }
+      - { type: bss, vram: 0x007356C8, name: common/AnimCurve }
+      - { type: bss, vram: 0x00735710, name: common/electric }
+      - { type: bss, vram: 0x00735730, name: common/file }
+      - { type: bss, vram: 0x00735750, name: common/fog }
+      - { type: bss, vram: 0x007357D0, name: common/font }
+      - { type: bss, vram: 0x00764700, name: common/hd }
+      - { type: bss, vram: 0x0076479C, name: common/hdTraverse }
+      - { type: bss, vram: 0x00777F80, name: common/hier }
+      - { type: bss, vram: 0x00777FD0, name: common/texm }
+      - { type: bss, vram: 0x00778010, name: common/hoser }
+      - { type: bss, vram: 0x00779350, name: common/IncognitoEntertainmentGS }
+      - { type: bss, vram: 0x00779500, name: common/input }
+      - { type: bss, vram: 0x0077A280, name: common/MpegMovie }
+      - { type: bss, vram: 0x0078EAC0, name: common/particle }
+      - { type: bss, vram: 0x00793980, name: common/ScreenPolys }
+      - { type: bss, vram: 0x007B2D80, name: common/blit }
+      - { type: bss, vram: 0x007B3040, name: common/CsColor }
+      - { type: bss, vram: 0x007B3050, name: common/ColGrid }
+      - { type: bss, vram: 0x007B5080, name: sce/libpad/libpad }
+      - { type: bss, vram: 0x007B5440, name: sce/libmc/libmc }
+      - { type: bss, vram: 0x007B6A40, name: sce/libcdvd/eecdvd }
+      - { type: bss, vram: 0x007B6CD8, name: sce/libcdvd/eecdvd_sceCdStInit }
+      - { type: bss, vram: 0x007B6CE0, name: sce/libkernl/thread }
+      - { type: bss, vram: 0x007B7500, name: sce/libkernl/tty }
+      - { type: bss, vram: 0x007B78C0, name: sce/libkernl/kprintf }
+      - { type: bss, vram: 0x007B7940, name: sce/libkernl/sifcmd }
+      - { type: bss, vram: 0x007B7BC0, name: sce/libkernl/sifrpc }
+      - { type: bss, vram: 0x007B9400, name: sce/libkernl/filestub }
+      - { type: bss, vram: 0x007BA7C0, name: sce/libkernl/iopheap }
+      - { type: bss, vram: 0x007BA980, name: sce/libkernl/eeloadfile }
+      - { type: bss, vram: 0x007BABC0, name: sce/libkernl/iopreset }
+      - { type: bss, vram: 0x007BAC28, name: sce/libkernl/deci2 }
+      - { type: bss, vram: 0x007BBC80, name: sce/libkernl/tlbtrap }
+      - { type: bss, vram: 0x007BBEB0, name: newlib/libc/machine/r5900/memcmp }
+      # END data TUs
+  - [0x5F8B44]
