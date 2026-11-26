@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/banner.jpg" alt="War of the Monsters — Native Android Port" width="100%" />
+<img src="docs/cover.png" alt="War of the Monsters — Official PS2 Cover" width="360" />
 
 # War of the Monsters — Port Nativo para Android (ARM64)
 
