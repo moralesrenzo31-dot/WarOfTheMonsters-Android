@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.system.Os;
+import android.util.Log;
 import android.view.Display;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -17,6 +18,16 @@ import android.view.WindowManager;
 // NativeActivity in dedicated :game process with sticky immersive mode, hardware 60Hz VSync pacing,
 // env transfer from LauncherActivity, and clean return-to-launcher bridge.
 public class GameActivity extends NativeActivity {
+
+    private static final String TAG = "WotmGame";
+
+    static {
+        try {
+            System.loadLibrary("ps2EntryRunner");
+        } catch (Throwable t) {
+            Log.e(TAG, "Failed to preload ps2EntryRunner", t);
+        }
+    }
 
     private float targetHz = 60.0f;
 
@@ -82,11 +93,12 @@ public class GameActivity extends NativeActivity {
 
         try {
             nativeRegisterActivity();
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Log.e(TAG, "nativeRegisterActivity failed", t);
         }
     }
 
-    // Invoked from native Touch HUD top "LAUNCHER" button via JNI (always accessible, including with Skip Launcher enabled)
+    // Invoked from native Touch HUD top "MENU / SALIR?" button or Back gesture via JNI
     public void returnToLauncher() {
         runOnUiThread(() -> {
             Intent i = new Intent(GameActivity.this, LauncherActivity.class);
@@ -94,8 +106,20 @@ public class GameActivity extends NativeActivity {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(i);
             finish();
+            new Handler(Looper.getMainLooper()).postDelayed(() -> Process.killProcess(Process.myPid()), 250);
+        });
+    }
+
+    public void exitAppCompletely() {
+        runOnUiThread(() -> {
+            finishAffinity();
             new Handler(Looper.getMainLooper()).postDelayed(() -> Process.killProcess(Process.myPid()), 150);
         });
+    }
+
+    @Override
+    public void onBackPressed() {
+        returnToLauncher();
     }
 
     @Override

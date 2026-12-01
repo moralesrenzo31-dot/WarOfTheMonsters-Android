@@ -1360,7 +1360,8 @@ void wotmCaptureScene(const uint8_t *rdram, int view)
     }
     cap.csColorAtDraw = wotm_live::g_pendingCsColor;   // tom do pick-up gravado pelo enableHighlights deste quadro (o mesmo da RAM agora)
     cap.cullMargin = wotm_live::g_interpCull.load(std::memory_order_relaxed) ? 1.2f : 1.f;
-    cap.collect(ram);
+    // Skip redundant mid-frame FX/particle scan when running live (wotmCaptureFrame captures end-of-frame FX right after particleDraw)
+    cap.collect(ram, -1, true);
     wotm_live::g_sceneSnap[view] = cap.takeSnapshot(ram, ram.u32(wotm::sym::g_frame));
     wotm_live::g_sceneFresh[view] = true;
 }
@@ -2475,11 +2476,14 @@ static bool wotmDrawNative(const uint8_t *rdram)
         {
             char line[128];
 #if defined(__ANDROID__)
-            std::snprintf(line, sizeof line, "FPS %.0f | SCR %.0f", gameFps, screenFps);
-            const int fs = std::max(18, static_cast<int>(sh * 0.026f));
+            const float frameMs = gameFps > 0.1f ? (1000.0f / gameFps) : 0.0f;
+            std::snprintf(line, sizeof line, "FPS %.0f | %.1f ms", gameFps, frameMs);
+            const int fs = std::max(13, static_cast<int>(sh * 0.020f));
             const int tw = MeasureText(line, fs);
-            DrawRectangleRounded(Rectangle{10.f, 10.f, static_cast<float>(tw + 16), static_cast<float>(fs + 10)}, 0.35f, 4, Color{0, 0, 0, 155});
-            DrawText(line, 18, 15, fs, gameFps >= 55.f ? GREEN : (gameFps >= 30.f ? YELLOW : RED));
+            const Color pillCol = gameFps >= 55.f ? GREEN : (gameFps >= 30.f ? YELLOW : RED);
+            DrawRectangleRounded(Rectangle{14.f, 8.f, static_cast<float>(tw + 20), static_cast<float>(fs + 10)}, 0.45f, 6, Color{10, 12, 18, 195});
+            DrawRectangleRoundedLinesEx(Rectangle{14.f, 8.f, static_cast<float>(tw + 20), static_cast<float>(fs + 10)}, 0.45f, 6, 1.2f, Color{255, 255, 255, 42});
+            DrawText(line, 24, 13, fs, pillCol);
 #else
             std::snprintf(line, sizeof line, "game %.1f fps | screen %.1f fps", gameFps, screenFps);
             DrawText(line, 11, 11, 20, BLACK);

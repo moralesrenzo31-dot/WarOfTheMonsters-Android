@@ -44,7 +44,7 @@ namespace
         constexpr float kPi = 3.14159265f;
         constexpr float kLockRate = 0.15f;   // alvo travado: angulo e mira por quadro (~6 quadros; 0,25 era seco demais para o dono)
 
-        // Updated from padReadLockToggle (wotm_overrides.cpp) when attack/ranged/grab/special buttons are pressed per player slot
+        // Retained for compatibility with wotm_overrides.cpp
         bool g_combatInput[4] = {};
 
         struct Cam
@@ -66,15 +66,7 @@ namespace
             float lockAim[3] = {};   // desvio da mira para o alvo (o ultimo, enquanto o peso cai ao soltar)
             float reach = 1.f;       // fracao da distancia livre (colisao: encolhe na hora, volta devagar)
             float lift = 0.f;        // altura somada para ficar acima do chao (suavizada na descida)
-            float bldgLift = 0.f;    // elevacao extra suave quando um predio bloqueia a visada
             uint32_t lastPin = 0;    // m_pinTarget visto no quadro anterior (log)
-            // Auto-combat framing: engages smoothly when attacking (melee or ranged) / taking damage, releases smoothly when disengaging
-            int combatFrames = 0;    // remaining frames of auto-combat camera framing
-            int retreatFrames = 0;   // consecutive frames moving away from the combat enemy
-            uint32_t combatEnemy = 0;
-            float lastHealth = -1.f;
-            float combatW = 0.f;     // smooth aim weight toward auto-combat enemy (0..1)
-            float combatAim[3] = {};
         } g_cam[kMaxCams];
 
         struct Input
@@ -202,53 +194,6 @@ namespace
             for (int i = 0; i < 3; ++i)
                 tp[i] = rdF(rdram, cs + 0x10 + 4 * i);
             return true;
-        }
-
-        // Best active enemy monster for auto-combat framing (works for both melee and ranged attacks)
-        uint32_t findCombatEnemy(uint8_t *rdram, uint32_t mon, const float mt[3], float monHeading, uint32_t preferred, float ep[3])
-        {
-            const float fx = std::sin(monHeading), fy = std::cos(monHeading);
-            uint32_t best = 0;
-            float bestScore = 1e30f;
-            float bestPos[3] = {};
-            for (uint32_t i = 0; i < 16u; ++i)
-            {
-                const uint32_t m = FAST_READ32(kMonstersArr + 4u * i) & 0x1FFFFFFFu;
-                if (!m || m == mon || !okAddr(m, kMonDying + 1u))
-                    continue;
-                if (rdram[m + kMonDead] || rdram[m + kMonDying] || FAST_READ32(m + kMonPlayerNum) == 0u)
-                    continue;
-                uint16_t flags = 0;
-                std::memcpy(&flags, rdram + m + 4u, 2);
-                if ((flags & 6u) != 6u)
-                    continue;
-                const uint32_t cs = FAST_READ32(m + kMonCs) & 0x1FFFFFFFu;
-                if (!okAddr(cs, 0x20u))
-                    continue;
-                float p[3];
-                for (int k = 0; k < 3; ++k)
-                    p[k] = rdF(rdram, cs + 0x10u + 4u * k);
-                const float dx = p[0] - mt[0], dy = p[1] - mt[1], dz = p[2] - mt[2];
-                const float dist2 = dx * dx + dy * dy + dz * dz;
-                if (dist2 < 1.f || dist2 > 2800.f * 2800.f)
-                    continue;
-                const float dist = std::sqrt(dist2);
-                const float hdist = std::sqrt(std::max(1.f, dx * dx + dy * dy));
-                const float frontDot = (dx * fx + dy * fy) / hdist; // +1 directly in front, -1 behind
-                // Favor enemies the player is facing (essential for ranged attacks) + slight hysteresis for current target
-                float score = dist * (1.15f - 0.45f * frontDot);
-                if (m == preferred)
-                    score *= 0.80f;
-                if (score < bestScore)
-                {
-                    bestScore = score;
-                    best = m;
-                    std::memcpy(bestPos, p, sizeof bestPos);
-                }
-            }
-            if (best)
-                std::memcpy(ep, bestPos, sizeof bestPos);
-            return best;
         }
 
         int numCams(uint8_t *rdram) { return std::clamp(static_cast<int32_t>(FAST_READ32(kNumCameras)), 0, kMaxCams); }
@@ -383,29 +328,12 @@ namespace
                              v, fwd, tHit, nrm[0], nrm[1], nrm[2], ids, surf, rev, tRev, rids, ground, above);
             if (mode < 2)
                 return;   // =1 so mede (temporario, ate decidir com o log)
-            // Inside solid geometry OR obstructed by a building between monster and camera:
-            // Pull camera smoothly in front of obstructing buildings + gently lift sightline so buildings never hide the fight.
+            // Only shrink reach when the camera itself is inside solid geometry; the PS2 game fades foreground buildings natively via hierSetCameraLosPoint.
             const bool inside = fwd && (!rev || tRev <= tHit + 0.01f);
-            float want = 1.f;
-            float wantBldgLift = 0.f;
-            if (inside)
-            {
-                want = std::max((tHit * len - 28.f) / len, 0.18f);
-            }
-            else if (fwd)
-            {
-                // Building wall sits between monster and camera: smoothly tuck closer and raise camera slightly for clear sightline
-                want = std::clamp((tHit * len - 24.f) / len, 0.34f, 0.90f);
-                wantBldgLift = std::clamp((1.f - want) * 95.f, 18.f, 65.f);
-            }
-            if (inside)
-                s.reach = want < s.reach ? want : s.reach + (want - s.reach) * 0.06f;
-            else
-                s.reach = want < s.reach ? s.reach + (want - s.reach) * 0.22f : s.reach + (want - s.reach) * 0.06f;
-            s.bldgLift += (wantBldgLift - s.bldgLift) * (wantBldgLift > s.bldgLift ? 0.16f : 0.06f);
+            const float want = inside ? std::max((tHit * len - 25.f) / len, 0.15f) : 1.f;
+            s.reach = want < s.reach ? want : s.reach + (want - s.reach) * 0.05f;
             for (int i = 0; i < 3; ++i)
                 pos[i] = a[i] + d[i] * s.reach;
-            pos[2] += s.bldgLift;
             // chao: pelo menos 30 acima; desce devagar quando o chao baixa
             float above2 = 0.f;
             const float need = pr.hat(pos, 60.f, above2) ? std::max(0.f, 30.f - above2) : 0.f;
@@ -532,12 +460,6 @@ namespace
                     s.locked = false;
                     s.reach = 1.f;
                     s.lift = 0.f;
-                    s.bldgLift = 0.f;
-                    s.combatFrames = 0;
-                    s.retreatFrames = 0;
-                    s.combatEnemy = 0;
-                    s.lastHealth = okAddr(mon, kMonHealth + 4u) ? rdF(rdram, mon + kMonHealth) : -1.f;
-                    s.combatW = 0.f;
                     s.mon = mon;
                     in.stick[0] = in.stick[1] = 0.f;
                     if (log)
@@ -581,96 +503,16 @@ namespace
                 // direito so desloca um pouco (ate ~35 graus) e volta ao soltar. Solto, o angulo continua de onde estava.
                 float tp[3];
                 const bool locked = pinTarget(rdram, mon, tp) && (tp[0] - mt[0]) * (tp[0] - mt[0]) + (tp[1] - mt[1]) * (tp[1] - mt[1]) > 1.f;
-
-                // Track movement & combat activity (melee, ranged attacks, throws, specials, or taking damage)
-                const float vx = mt[0] - s.lastMon[0], vy = mt[1] - s.lastMon[1], speed = std::sqrt(vx * vx + vy * vy);
-                std::memcpy(s.lastMon, mt, sizeof mt);
-
-                const float curHealth = okAddr(mon, kMonHealth + 4u) ? rdF(rdram, mon + kMonHealth) : s.lastHealth;
-                const bool tookDamage = (s.lastHealth >= 0.f && curHealth < s.lastHealth - 0.5f);
-                s.lastHealth = curHealth;
-                const bool attacking = (slot >= 0 && slot < 4) ? g_combatInput[slot] : false;
-
-                float ep[3] = {};
-                uint32_t enemy = 0;
                 if (locked)
                 {
                     s.nudge = moved ? std::clamp(s.nudge + sx * 0.04f + mx, -0.6f, 0.6f) : s.nudge * 0.9f;
                     const float want = wrapPi(headingTo(mt[0] - tp[0], mt[1] - tp[1]) + s.nudge);
                     s.az = wrapPi(s.az + wrapPi(want - s.az) * kLockRate);
-                    s.combatFrames = 0;
-                    s.retreatFrames = 0;
-                    s.combatEnemy = 0;
                 }
                 else
                 {
                     s.nudge = 0.f;
                     s.az = wrapPi(s.az + sx * 0.05f + mx);
-
-                    if (moved)
-                    {
-                        // Player manually rotated camera: immediately yield to manual control
-                        s.combatFrames = 0;
-                        s.retreatFrames = 0;
-                    }
-                    else
-                    {
-                        if (attacking || tookDamage)
-                        {
-                            s.combatFrames = 135; // ~2.25s of smooth auto-combat camera framing (melee or ranged)
-                            s.retreatFrames = 0;
-                        }
-                        else if (s.combatFrames > 0)
-                        {
-                            --s.combatFrames;
-                        }
-
-                        if (s.combatFrames > 0)
-                        {
-                            enemy = findCombatEnemy(rdram, mon, mt, monHeading, s.combatEnemy, ep);
-                            if (enemy)
-                            {
-                                s.combatEnemy = enemy;
-                                const float edx = ep[0] - mt[0], edy = ep[1] - mt[1];
-                                const float edist = std::sqrt(std::max(1.f, edx * edx + edy * edy));
-                                // Auto-release smoothly when the player stops attacking and moves away from the enemy
-                                if (!attacking && speed > 1.5f)
-                                {
-                                    const float moveDot = (vx * edx + vy * edy) / (speed * edist);
-                                    if (moveDot < -0.35f)
-                                    {
-                                        if (++s.retreatFrames > 10)
-                                        {
-                                            s.combatFrames = 0;
-                                            s.combatEnemy = 0;
-                                            enemy = 0;
-                                        }
-                                    }
-                                    else
-                                    {
-                                        s.retreatFrames = 0;
-                                    }
-                                }
-                                else
-                                {
-                                    s.retreatFrames = 0;
-                                }
-
-                                if (enemy && s.combatFrames > 0)
-                                {
-                                    const float want = headingTo(mt[0] - ep[0], mt[1] - ep[1]);
-                                    const float rate = attacking ? 0.095f : (edist < 480.f ? 0.070f : 0.055f);
-                                    s.az = wrapPi(s.az + wrapPi(want - s.az) * rate);
-                                    s.elev *= 0.96f;
-                                }
-                            }
-                            else
-                            {
-                                s.combatFrames = 0;
-                                s.combatEnemy = 0;
-                            }
-                        }
-                    }
                 }
                 if (locked != s.locked && log)
                     std::fprintf(stderr, "[orbit] camera %d: %s\n", v, locked ? "alvo travado" : "alvo solto");
@@ -683,8 +525,10 @@ namespace
                     s.lastPin = pin;
                 }
 
-                // recentralizar: so com o monstro se afastando da camera (andando para a frente da tela) quando fora de auto-combate.
-                if (!locked && s.combatFrames == 0 && wotm::settings::on(wotm::settings::CamRecenter) && s.still > 45 && speed > 0.5f)
+                // recentralizar: so com o monstro se afastando da camera (andando para a frente da tela) sem girar a orbita ha 1,5s.
+                const float vx = mt[0] - s.lastMon[0], vy = mt[1] - s.lastMon[1], speed = std::sqrt(vx * vx + vy * vy);
+                std::memcpy(s.lastMon, mt, sizeof mt);
+                if (!locked && wotm::settings::on(wotm::settings::CamRecenter) && s.still > 90 && speed > 0.5f)
                 {
                     const float align = -(vx * std::sin(s.az) + vy * std::cos(s.az)) / speed;   // 1 = para longe da camera (az e o rumo do monstro para ela)
                     const float facing = (vx * std::sin(monHeading) + vy * std::cos(monHeading)) / speed;
@@ -692,7 +536,7 @@ namespace
                     if (s.away > 12)
                     {
                         const float back = headingTo(-vx, -vy);
-                        const float rate = 0.032f * (align - 0.5f) / 0.5f;
+                        const float rate = 0.02f * (align - 0.5f) / 0.5f;
                         s.az = wrapPi(s.az + wrapPi(back - s.az) * rate);
                         s.elev -= s.elev * rate;
                     }
@@ -745,20 +589,10 @@ namespace
                     s.lockAim[1] = dy * f;
                     s.lockAim[2] = std::clamp((tp[2] - mt[2]) * 0.3f, -80.f, 80.f);
                 }
-                const bool combatAimActive = (!locked && enemy != 0 && s.combatFrames > 0);
-                s.combatW = combatAimActive ? s.combatW + (1.f - s.combatW) * 0.10f : s.combatW * 0.88f;
-                if (combatAimActive)
-                {
-                    const float dx = ep[0] - mt[0], dy = ep[1] - mt[1], d = std::sqrt(dx * dx + dy * dy);
-                    const float f = d > 1.f ? std::min(0.24f * d, 95.f) / d : 0.f;
-                    s.combatAim[0] = dx * f;
-                    s.combatAim[1] = dy * f;
-                    s.combatAim[2] = std::clamp((ep[2] - mt[2]) * 0.22f, -55.f, 55.f);
-                }
                 const float aim[3] = {
-                    s.pivot[0] + s.lockAim[0] * s.lockW + s.combatAim[0] * s.combatW,
-                    s.pivot[1] + s.lockAim[1] * s.lockW + s.combatAim[1] * s.combatW,
-                    s.pivot[2] + 120.f + s.lockAim[2] * s.lockW + s.combatAim[2] * s.combatW
+                    s.pivot[0] + s.lockAim[0] * s.lockW,
+                    s.pivot[1] + s.lockAim[1] * s.lockW,
+                    s.pivot[2] + 120.f + s.lockAim[2] * s.lockW
                 };
                 const float adx = aim[0] - pos[0], ady = aim[1] - pos[1];
                 p.heading = headingTo(adx, ady);

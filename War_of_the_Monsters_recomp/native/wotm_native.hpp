@@ -1456,6 +1456,11 @@ public:
         mix(P, sizeof P); mix(L, sizeof L); mix(C, sizeof C); mix(ctx, sizeof ctx); mix(&nloop, 4); mix(&seed, 4);
         for (int i = 0; i < kDustSlots; ++i)
             if (dustTex_[i].id && hash == dustHash_[i]) return dustTex_[dustLast_ = i].id;
+#if defined(__ANDROID__)
+        // Throttle mid-frame software 64x64 dust rasterization + glTexSubImage2D sync stalls to once every 4 game frames
+        if (dustTex_[dustLast_].id && dustLastRedraw_ != ~0ull && redrawId >= dustLastRedraw_ && (redrawId - dustLastRedraw_) < 4)
+            return dustTex_[dustLast_].id;
+#endif
 
         auto source = [&](uint32_t ti, DustSrc &s) {   // decodificada uma vez por (texId, TEX0)
             const uint32_t k = ram.u16(fxaddr::textureInfo + 8 * ti + 2) & 127, id = ram.u16(fxaddr::texId + 2 * k);
@@ -1639,6 +1644,7 @@ public:
         }
         dustHash_[slot] = hash;
         dustLast_ = slot;
+        dustLastRedraw_ = redrawId;
         {   // diagnostico: WOTM_DUSTLOG=1 imprime o resumo a cada regeneracao
             static const bool lg = std::getenv("WOTM_DUSTLOG") != nullptr;
             if (lg) {
@@ -1657,6 +1663,7 @@ public:
     Texture2D dustTex_[kDustSlots]{};
     uint64_t dustHash_[kDustSlots]{};
     int dustNext_ = 0, dustLast_ = 0;
+    uint64_t dustLastRedraw_ = ~0ull;
 
     Particles fx;   // sistemas de particulas do quadro (collect junto com a cena, draw depois dos translucidos)
 
@@ -2204,7 +2211,8 @@ public:
 
     // Reune os objetos visiveis a partir de world->ep e das listas de CS.
     // maxLod < 0: LOD automatico por distancia ao olho da camera do jogo (como hierLod); >= 0 forca esse indice (0 = mais grosseiro).
-    void collect(const Ram &ram, int maxLod = -1) {
+    // skipFx = true: omite fx/particulas na coleta intermediaria do hier(v,0) quando wotmCaptureFrame ja recoleta no fim do quadro.
+    void collect(const Ram &ram, int maxLod = -1, bool skipFx = false) {
         ViewScope vs(vctx);
         lights_ = readParaLights(ram);
         pts_ = readPointLights(ram);
@@ -2269,10 +2277,12 @@ public:
         hpList_ = true;
         csList(ram, addr::csHPActiveList);
         hpList_ = false;
-        fx.wide = wide;
-        fx.collect(ram);          // particulas com cor/textura/mistura do retail (wotm_fx.hpp); destroços (13) ficam com collectParticles
         collectShadows(ram);
-        collectParticles(ram);
+        if (!skipFx) {
+            fx.wide = wide;
+            fx.collect(ram);          // particulas com cor/textura/mistura do retail (wotm_fx.hpp); destroços (13) ficam com collectParticles
+            collectParticles(ram);
+        }
         static const bool ds = std::getenv("WOTM_DESTRSTAT") != nullptr;
         if (ds) { std::fprintf(stderr, "[destr] estados:"); for (int i = 0; i < 8; ++i) std::fprintf(stderr, " %u", destrHist_[i]); std::fprintf(stderr, "\n"); }
     }
@@ -2761,7 +2771,13 @@ public:
         float row3[4];
         for (int k = 0; k < 4; ++k) row3[k] = ram.f32(viewW2S() + 48 + 4 * k);
         Particles::setFog(ram, fog, row3, eye_);
-        for (uint32_t i = 1; i < fxaddr::count && sprites.size() < 6000; ++i) {   // fx[100]: o VU1 desenha destroços em fx[98] e fx[99]
+        const bool halfFx = Particles::halfDensityFx();
+#if defined(__ANDROID__)
+        const size_t maxSprites = halfFx ? 800u : 1800u;
+#else
+        const size_t maxSprites = halfFx ? 2000u : 6000u;
+#endif
+        for (uint32_t i = 1; i < fxaddr::count && sprites.size() < maxSprites; ++i) {   // fx[100]: o VU1 desenha destroços em fx[98] e fx[99]
             const uint32_t b = kFx + i * kStride;
             const uint32_t np = ram.u32(b + 0x2ED0);
             const uint32_t type = ram.u32(b + 0x2E90) & 0xFF;
@@ -2795,7 +2811,8 @@ public:
             }
             const bool opaque = ram.u32(b + 0x2EA8) == 0;
             const float counter = float(int32_t(ram.u32(b + 0x2DC0)));   // fragPacketBuild: +4 por quadro, vai ao q330.y
-            for (uint32_t k = 0; k < np; ++k) {
+            const uint32_t step = (halfFx && np > 16u) ? 2u : 1u;
+            for (uint32_t k = 0; k < np && sprites.size() < maxSprites; k += step) {
                 Sprite s;
                 for (int c = 0; c < 3; ++c) s.pos[c] = ram.f32(pos + 16 * k + 4 * c);
                 if (!std::isfinite(s.pos[0]) || !std::isfinite(s.pos[1]) || !std::isfinite(s.pos[2])) continue;
@@ -2934,55 +2951,138 @@ public:
         if (rn < 1e-6f) return;
         for (float &v : R) v /= rn;
         const float *U = cam_.up;
-        std::vector<std::pair<float, uint32_t>> order;
-        order.reserve(sprites.size());
+
+        // Split visible debris into two fast batched passes:
+        // 1. Opaque (Z-writing, no blend): sort purely by (texId, aref) -> 1-3 draws instead of 1,000+ flushes!
+        // 2. Translucent (depth-sorted back-to-front).
+        struct SprItem { float dist; unsigned tex; int16_t aref; uint32_t idx; };
+        static thread_local std::vector<SprItem> opaqueOrder, transOrder;
+        opaqueOrder.clear();
+        transOrder.clear();
         for (uint32_t i = 0; i < sprites.size(); ++i) {
             const Sprite &s = sprites[i];
             const float dx = s.pos[0] - cam_.pos[0], dy = s.pos[1] - cam_.pos[1], dz = s.pos[2] - cam_.pos[2];
             if (dx * cam_.fwd[0] + dy * cam_.fwd[1] + dz * cam_.fwd[2] < 1.f) continue;   // atras da camera
-            order.push_back({-(dx * dx + dy * dy + dz * dz), i});   // mais longe primeiro
-        }
-        std::sort(order.begin(), order.end());
-        rlDisableBackfaceCulling();
-        rlDisableDepthMask();
-        shaderNormal(0.f, true, true);   // neblina (FGE) e alfa do GS no shader do draw, como o XGKICK dos destroços
-        unsigned cur = ~0u;
-        bool open = false, curOpaque = false;
-        int16_t curRef = kGsAlphaRef;
-        gsBlend(kGsAlphaNormal);
-        for (const auto &o : order) {
-            const Sprite &s = sprites[o.second];
             int tw = 0, th = 0;
             const unsigned id = fxTexture(ram, s.texId, s.tex0, tw, th);
             if (!id) continue;
-            if (id != cur || !open || s.opaque != curOpaque || s.aref != curRef) {
-                if (open) { rlEnd(); rlDrawRenderBatchActive(); }
-                if (s.opaque != curOpaque) {   // destroço opaco: sem ABE (PRIM 0x136) e gravando profundidade
-                    gsBlend(s.opaque ? kGsNoAbe : kGsAlphaNormal);
-                    if (s.opaque) rlEnableDepthMask(); else rlDisableDepthMask();
-                    curOpaque = s.opaque;
+            if (s.opaque)
+                opaqueOrder.push_back({0.f, id, s.aref, i});
+            else
+                transOrder.push_back({-(dx * dx + dy * dy + dz * dz), id, s.aref, i});
+        }
+        if (opaqueOrder.empty() && transOrder.empty()) return;
+        std::sort(opaqueOrder.begin(), opaqueOrder.end(), [](const SprItem &a, const SprItem &b) {
+            return a.tex != b.tex ? a.tex < b.tex : a.aref < b.aref;
+        });
+        std::sort(transOrder.begin(), transOrder.end(), [](const SprItem &a, const SprItem &b) {
+            return a.dist < b.dist;
+        });
+
+        static const bool noStream = std::getenv("WOTM_NOVTXSTREAM") != nullptr;
+        const bool stream = !noStream && vs_.ok();
+        static const int tri[6] = {0, 1, 2, 0, 2, 3};
+
+        rlDisableBackfaceCulling();
+        rlDisableDepthMask();
+        shaderNormal(0.f, true, true);   // neblina (FGE) e alfa do GS no shader do draw, como o XGKICK dos destroços
+        gsBlend(kGsAlphaNormal);
+
+        if (stream) {
+            unsigned cur = ~0u;
+            bool open = false, curOpaque = false;
+            int16_t curRef = kGsAlphaRef;
+            float sn[3];
+            shaderNormalVals(0.f, true, true, false, 0, sn);
+            auto emitPass = [&](const std::vector<SprItem> &passList) {
+                for (const SprItem &o : passList) {
+                    const Sprite &s = sprites[o.idx];
+                    if (s.opaque != curOpaque) {
+                        const bool opq = s.opaque;
+                        vs_.state([opq] {
+                            gsBlend(opq ? kGsNoAbe : kGsAlphaNormal);
+                            if (opq) rlEnableDepthMask(); else rlDisableDepthMask();
+                        });
+                        curOpaque = opq;
+                        open = false;
+                    }
+                    if (o.aref != curRef) {
+                        const int16_t ar = o.aref;
+                        vs_.state([this, ar] { setAlphaRef(ar); });
+                        curRef = ar;
+                    }
+                    if (o.tex != cur || !open) {
+                        vs_.begin(RL_TRIANGLES, o.tex);
+                        vs_.normal(sn[0], sn[1], sn[2]);
+                        cur = o.tex;
+                        open = true;
+                    }
+                    const float u0 = s.uv[0], v0 = s.uv[1], u1 = s.uv[2], v1 = s.uv[3];
+                    auto ch = [](float v) { return uint8_t(128.f * std::max(0.f, std::min(1.f, v))); };
+                    unsigned char cr = ch(s.rgba[0]), cg = ch(s.rgba[1]), cb = ch(s.rgba[2]), ca = ch(s.rgba[3]);
+                    if (s.gsCol) { cr = uint8_t(s.gsCol); cg = uint8_t(s.gsCol >> 8); cb = uint8_t(s.gsCol >> 16); ca = uint8_t(s.gsCol >> 24); }
+                    vs_.color(cr, cg, cb, ca);
+                    float c[4][3];
+                    spriteCorners(s, R, U, c);
+                    const float cu[4] = {u0, u1, u1, u0}, cv[4] = {v1, v1, v0, v0};
+                    for (int q = 0; q < 6; ++q) {
+                        const int k = tri[q];
+                        vs_.texcoord(cu[k], cv[k]);
+                        vs_.vertex(c[k][0], c[k][1], c[k][2]);
+                    }
                 }
-                if (s.aref != curRef) { setAlphaRef(s.aref); curRef = s.aref; }
-                rlBegin(RL_TRIANGLES);
-                rlSetTexture(id);
-                cur = id; open = true;
-            }
-            const float u0 = s.uv[0], v0 = s.uv[1], u1 = s.uv[2], v1 = s.uv[3];
-            // cor e alfa no modo GS do shader: 0x80 = 1,0 (a textura traz o alfa cru)
-            auto ch = [](float v) { return uint8_t(128.f * std::max(0.f, std::min(1.f, v))); };
-            unsigned char cr = ch(s.rgba[0]), cg = ch(s.rgba[1]), cb = ch(s.rgba[2]), ca = ch(s.rgba[3]);
-            if (s.gsCol) { cr = uint8_t(s.gsCol); cg = uint8_t(s.gsCol >> 8); cb = uint8_t(s.gsCol >> 16); ca = uint8_t(s.gsCol >> 24); }
-            float c[4][3];
-            spriteCorners(s, R, U, c);
-            const float cu[4] = {u0, u1, u1, u0}, cv[4] = {v1, v1, v0, v0};
-            const int tri[6] = {0, 1, 2, 0, 2, 3};
-            for (int q = 0; q < 6; ++q) {
-                const int k = tri[q];
-                rlColor4ub(cr, cg, cb, ca);
-                rlTexCoord2f(cu[k], cv[k]);
-                rlVertex3f(c[k][0], c[k][1], c[k][2]);
+            };
+            emitPass(opaqueOrder);
+            emitPass(transOrder);
+            if (!vs_.empty()) {
+                vs_.state([this, curRef] {
+                    if (curRef != kGsAlphaRef) setAlphaRef(kGsAlphaRef);
+                    gsBlend(kGsAlphaNormal);
+                    rlNormal3f(0.f, 0.f, 0.f);
+                    rlSetTexture(0);
+                    rlEnableDepthMask();
+                    rlEnableBackfaceCulling();
+                });
+                vs_.flush();
+                return;
             }
         }
+
+        unsigned cur = ~0u;
+        bool open = false, curOpaque = false;
+        int16_t curRef = kGsAlphaRef;
+        auto drawFallback = [&](const std::vector<SprItem> &passList) {
+            for (const SprItem &o : passList) {
+                const Sprite &s = sprites[o.idx];
+                if (o.tex != cur || !open || s.opaque != curOpaque || o.aref != curRef) {
+                    if (open) { rlEnd(); rlDrawRenderBatchActive(); }
+                    if (s.opaque != curOpaque) {
+                        gsBlend(s.opaque ? kGsNoAbe : kGsAlphaNormal);
+                        if (s.opaque) rlEnableDepthMask(); else rlDisableDepthMask();
+                        curOpaque = s.opaque;
+                    }
+                    if (o.aref != curRef) { setAlphaRef(o.aref); curRef = o.aref; }
+                    rlBegin(RL_TRIANGLES);
+                    rlSetTexture(o.tex);
+                    cur = o.tex; open = true;
+                }
+                const float u0 = s.uv[0], v0 = s.uv[1], u1 = s.uv[2], v1 = s.uv[3];
+                auto ch = [](float v) { return uint8_t(128.f * std::max(0.f, std::min(1.f, v))); };
+                unsigned char cr = ch(s.rgba[0]), cg = ch(s.rgba[1]), cb = ch(s.rgba[2]), ca = ch(s.rgba[3]);
+                if (s.gsCol) { cr = uint8_t(s.gsCol); cg = uint8_t(s.gsCol >> 8); cb = uint8_t(s.gsCol >> 16); ca = uint8_t(s.gsCol >> 24); }
+                float c[4][3];
+                spriteCorners(s, R, U, c);
+                const float cu[4] = {u0, u1, u1, u0}, cv[4] = {v1, v1, v0, v0};
+                for (int q = 0; q < 6; ++q) {
+                    const int k = tri[q];
+                    rlColor4ub(cr, cg, cb, ca);
+                    rlTexCoord2f(cu[k], cv[k]);
+                    rlVertex3f(c[k][0], c[k][1], c[k][2]);
+                }
+            }
+        };
+        drawFallback(opaqueOrder);
+        drawFallback(transOrder);
         if (open) { rlEnd(); rlDrawRenderBatchActive(); }
         if (curRef != kGsAlphaRef) setAlphaRef(kGsAlphaRef);
         gsBlend(kGsAlphaNormal);
@@ -3517,7 +3617,7 @@ public:
             // os destroços trazem o proprio TEST e fecham com o setClosingContext (0x5004B: As >= 4). Medido pela checagem (TEST do XGKICK).
             if (!wire) setAlphaRef(sprites.empty() ? 0 : 3);
             // particulas com a RAM do instante da captura (fxRam_), nao a viva que o jogo ja reescreve; texturas seguem da RAM viva
-            if (!wire) fx.draw(fxRam_ ? Ram{fxRam_.get(), ram.size} : ram, [&](uint32_t id, uint64_t t0) { return particleTexture(ram, id, t0); }, eye_);
+            if (!wire) fx.draw(fxRam_ ? Ram{fxRam_.get(), ram.size} : ram, [&](uint32_t id, uint64_t t0) { return particleTexture(ram, id, t0); }, eye_, std::getenv("WOTM_NOVTXSTREAM") ? nullptr : &vs_);
             if (!wire) setAlphaRef(kGsAlphaRef);
             if (!wire && !deferFlares && !fx.flares.e.empty()) {   // lens flare: tela, depois das particulas
                 if (fullDepth) {   // profundidade sem esperar a GPU, como na tela dividida (drawFlaresFor)
@@ -4909,7 +5009,11 @@ private:
             auto s = resSeen_.find(h);
             if (mode != 2 && (s == resSeen_.end() || s->second == redrawId)) {   // primeira vez (ou so neste redesenho): caminho comum
                 if (s == resSeen_.end()) {
+#if defined(__ANDROID__)
+                    if (resSeen_.size() > 8192) resSeen_.clear();
+#else
                     if (resSeen_.size() > 200000) resSeen_.clear();
+#endif
                     resSeen_.emplace(h, redrawId);
                 }
                 return false;

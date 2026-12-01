@@ -7,7 +7,7 @@
 **Recompilación estática nativa (AOT) de *War of the Monsters* (PS2) para Android `arm64-v8a`, con renderizado OpenGL ES acelerado, cinemáticas MPEG-2 nativas, soporte NTSC-U y PAL, y HUD táctil 100% personalizable.**
 
 [![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(ARM64)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases)
-[![Release](https://img.shields.io/badge/Release-v1.1.0-E84435?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.2.0-E84435?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest)
 [![Architecture](https://img.shields.io/badge/ABI-arm64--v8a%20%2B%20NEON-E5A93C?style=for-the-badge)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android)
 
 [**Descargar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#-capturas-en-android) • [Características](#-características-principales) • [Instalación](#-instalación-rápida) • [Compilar desde cero](#-compilar-desde-el-código-fuente)
@@ -45,11 +45,11 @@ Capturas reales ejecutándose en un **POCO F5 Pro** (Snapdragon 8+ Gen 1) a 60 F
 ## Características Principales
 
 - **Compilación Estática Nativa (`arm64-v8a` Release `-O3`):** No es un emulador de PS2. El código MIPS del Emotion Engine está recompilado a C++20 nativo con motor dedicado sin emulación de GS/VU1/VIF1 (`PS2X_HW_EMU=0`), planificador ligero (`EeSchedulerGame`) y microcódigo VU0 nativo en C++.
-- **Optimizado para Fluidez y Baja Temperatura:**
+- **Optimizado para Fluidez y Baja Temperatura (v1.2.0):**
+  - **Batching GPU (`VtxStream`) + Multi-Hilo (`JobPool`):** Empaquetado unificado de quads/partículas (`RL_TRIANGLES`), ordenación por textura y aceleración multi-núcleo para evitar caídas de FPS en explosiones, destrucción de edificios y combates con 3-4 monstruos.
   - Sincronización **VSync hardware a 60 Hz reales** en pantallas AMOLED de 90/120 Hz (`GameActivity` + `eglSwapInterval`), eliminando micro-tirones y reduciendo el calor del panel y CPU.
-  - Vectorización **ARM64 NEON (`sse2neon`)** para efectos volumétricos de humo, polvo y destrucción de edificios.
-  - Banderas `Release` (`-O3 -fomit-frame-pointer -fno-math-errno -fno-trapping-math --gc-sections`) y eliminación del sobrepintado innecesario a resolución completa.
-  - Resoluciones configurables desde **`360p (Baja Gama)`** y **`448p (PS2)`** hasta **`540p`**, **`720p (HD)`** y **`1080p (FHD)`**, además de modo **`30 FPS (Frío / Batería)`** para teléfonos menos potentes.
+  - Vectorización **ARM64 NEON (`sse2neon`)**, throttling inteligente de polvo (`dustTexture`), guardado JSON optimizado sin micro-pausas y selector **Partículas / Explosiones (`Optimizado` vs `Completo PS2`)**.
+  - **Nuevo Launcher Panorámico (v1.2.0):** Dashboard de 2 columnas con botón **✕ SALIR**, chip de perfil activo, **3 Perfiles de 1 Toque** (`Gama Media`, `Equilibrado`, `Ultra Calidad`), contador **FPS + ms** en tiempo real y regreso instantáneo al menú desde el dock superior **`MENU`** (o gesto Atrás).
 - **Compatibilidad NTSC-U (`SCUS_971.97`) y PAL (`SCES_512.24`):**
   - Descompresor multicapa `IE\x03\x04` (soporta archivos almacenados + deflate anidados de ediciones PAL para cargas entre niveles, portadas de cómic y texturas).
   - Mapeo automático de cinemáticas `.PSS` para discos europeos/PAL.

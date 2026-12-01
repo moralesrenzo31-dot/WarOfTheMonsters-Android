@@ -61,7 +61,9 @@ public class LauncherActivity extends Activity {
     private static final String KEY_TEXFILTER = "pref_texfilter";         // "0", "1", "4", "8"
     private static final String KEY_SHADOWS = "pref_shadows";             // "1", "0"
     private static final String KEY_SHOW_FPS = "pref_show_fps";           // "0", "1"
+    private static final String KEY_FX_DENSITY = "pref_fx_density";       // "0" (Optimized), "1" (Full PS2)
     private static final String KEY_CAMERA = "pref_camera";               // "1", "0"
+    private static final String KEY_TOUCH_CAM = "pref_touch_cam";         // "1" (Center Zone), "0" (Off)
     private static final String KEY_SKIP_LAUNCHER = "pref_skip_launcher"; // "0", "1"
     private static final String KEY_LOCKTOGGLE = "pref_locktoggle";       // "1", "0"
     private static final String KEY_HUD_SHOW = "pref_hud_show";           // "1", "0"
@@ -89,12 +91,16 @@ public class LauncherActivity extends Activity {
     private TextView chooseIsoBtn;
 
     private TextView isoInfoText;
+    private TextView activePresetChip;
+    private LinearLayout[] presetCards;
+    private TextView[] presetBadges;
     private TextView navHomeBtn;
     private TextView navSettingsBtn;
     private TextView navAboutBtn;
 
     private int activeTab = TAB_HOME;
     private boolean isImporting = false;
+    private long lastBackPressMs = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -135,6 +141,36 @@ public class LauncherActivity extends Activity {
         setIntent(intent);
         hideSystemUI();
         refreshState();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (activeTab != TAB_HOME) {
+            activeTab = TAB_HOME;
+            refreshState();
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastBackPressMs <= 2200L) {
+            exitLauncherApp();
+        } else {
+            lastBackPressMs = now;
+            Toast.makeText(this,
+                    tr("Pulsa Atrás otra vez para salir", "Press Back again to exit", "Pressione Voltar novamente para sair"),
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void exitLauncherApp() {
+        try {
+            finishAffinity();
+        } catch (Throwable ignored) {
+            finish();
+        }
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            android.os.Process.killProcess(android.os.Process.myPid());
+            System.exit(0);
+        }, 100);
     }
 
     private String tr(String es, String en, String pt) {
@@ -248,17 +284,80 @@ public class LauncherActivity extends Activity {
         View veil = new View(this);
         veil.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.parseColor("#66000000"), Color.parseColor("#99110A09"), Color.parseColor("#E6090606")}
+                new int[]{Color.parseColor("#88090606"), Color.parseColor("#AA110A09"), Color.parseColor("#EE090606")}
         ));
         root.addView(veil, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Top Header Bar (52dp): Title + v1.2.0 badge + live preset chip + persistent EXIT button
+        LinearLayout topHeader = new LinearLayout(this);
+        topHeader.setOrientation(LinearLayout.HORIZONTAL);
+        topHeader.setGravity(Gravity.CENTER_VERTICAL);
+        topHeader.setPadding(dp(18), dp(8), dp(18), dp(8));
+        topHeader.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#CC140C0B"), Color.parseColor("#44140C0B")}
+        ));
+
+        TextView hdrTitle = new TextView(this);
+        hdrTitle.setText("WAR OF THE MONSTERS");
+        hdrTitle.setTextColor(Color.WHITE);
+        hdrTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        hdrTitle.setTypeface(Typeface.SERIF, Typeface.BOLD);
+        hdrTitle.setLetterSpacing(0.06f);
+        topHeader.addView(hdrTitle);
+
+        TextView verBadge = new TextView(this);
+        verBadge.setText("v1.2.0 NATIVE");
+        verBadge.setTextColor(Color.parseColor("#FFE299"));
+        verBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        verBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        verBadge.setPadding(dp(8), dp(3), dp(8), dp(3));
+        verBadge.setBackground(roundedBox(Color.parseColor("#3B2418"), Color.parseColor("#D4A359"), 1, 8));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        badgeLp.leftMargin = dp(10);
+        topHeader.addView(verBadge, badgeLp);
+
+        View hdrSpacer = new View(this);
+        topHeader.addView(hdrSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        activePresetChip = new TextView(this);
+        activePresetChip.setTextColor(Color.parseColor("#E8DDD6"));
+        activePresetChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        activePresetChip.setTypeface(Typeface.DEFAULT_BOLD);
+        activePresetChip.setPadding(dp(10), dp(4), dp(10), dp(4));
+        activePresetChip.setBackground(roundedBox(Color.parseColor("#241816"), Color.parseColor("#5A3E36"), 1, 10));
+        activePresetChip.setOnClickListener(v -> {
+            activeTab = TAB_SETTINGS;
+            refreshState();
+        });
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipLp.rightMargin = dp(10);
+        topHeader.addView(activePresetChip, chipLp);
+
+        TextView exitBtn = new TextView(this);
+        exitBtn.setText(tr("✕ SALIR", "✕ EXIT", "✕ SAIR"));
+        exitBtn.setTextColor(Color.WHITE);
+        exitBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        exitBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        exitBtn.setGravity(Gravity.CENTER);
+        exitBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
+        exitBtn.setBackground(roundedBox(Color.parseColor("#5C1B18"), Color.parseColor("#F0786C"), 1, 10));
+        exitBtn.setOnClickListener(v -> exitLauncherApp());
+        topHeader.addView(exitBtn);
+
+        root.addView(topHeader, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(50), Gravity.TOP));
 
         contentContainer = new FrameLayout(this);
         FrameLayout.LayoutParams contentLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
         );
-        contentLp.bottomMargin = dp(76);
+        contentLp.topMargin = dp(50);
+        contentLp.bottomMargin = dp(60);
         root.addView(contentContainer, contentLp);
 
         setupCardView = buildSetupCard();
@@ -279,15 +378,15 @@ public class LauncherActivity extends Activity {
                 Color.parseColor("#1D1412"),
                 Color.parseColor("#B68B4C"),
                 1,
-                28
+                24
         ));
 
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(
-                dp(420),
-                dp(50),
+                dp(430),
+                dp(44),
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
         );
-        navLp.bottomMargin = dp(14);
+        navLp.bottomMargin = dp(10);
 
         navHomeBtn = new TextView(this);
         navHomeBtn.setText(tr("INICIO", "HOME", "INÍCIO"));
@@ -434,148 +533,305 @@ public class LauncherActivity extends Activity {
     }
 
     private View buildLaunchScreen() {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setGravity(Gravity.CENTER_HORIZONTAL);
-        layout.setPadding(dp(28), dp(20), dp(28), dp(10));
+        ScrollView outerScroll = new ScrollView(this);
+        outerScroll.setFillViewport(true);
+        outerScroll.setVerticalScrollBarEnabled(false);
+
+        FrameLayout centerFrame = new FrameLayout(this);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int dashW = Math.min(screenW - dp(36), dp(900));
+
+        LinearLayout dash = new LinearLayout(this);
+        dash.setOrientation(LinearLayout.HORIZONTAL);
+        dash.setGravity(Gravity.CENTER_VERTICAL);
+        dash.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+        // Left Column: Hero Play CTA + Selected ISO Card
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        leftCol.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout heroCard = new LinearLayout(this);
+        heroCard.setOrientation(LinearLayout.VERTICAL);
+        heroCard.setPadding(dp(20), dp(18), dp(20), dp(18));
+        heroCard.setBackground(roundedBox(Color.parseColor("#D91A1210"), Color.parseColor("#B68B4C"), 1, 16));
+
+        TextView heroEyebrow = new TextView(this);
+        heroEyebrow.setText(tr("RECOMPILACIÓN ESTÁTICA NATIVA • ARM64", "STATIC NATIVE RECOMPILATION • ARM64", "RECOMPILAÇÃO ESTÁTICA NATIVA • ARM64"));
+        heroEyebrow.setTextColor(Color.parseColor("#E5A93C"));
+        heroEyebrow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        heroEyebrow.setTypeface(Typeface.DEFAULT_BOLD);
+        heroEyebrow.setLetterSpacing(0.12f);
+        heroCard.addView(heroEyebrow);
 
         TextView gameTitle = new TextView(this);
         gameTitle.setText("WAR OF THE MONSTERS");
         gameTitle.setTextColor(Color.WHITE);
-        gameTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        gameTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
         gameTitle.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        gameTitle.setGravity(Gravity.CENTER);
-        gameTitle.setLetterSpacing(0.06f);
-        layout.addView(gameTitle);
-
-        TextView gameSub = new TextView(this);
-        gameSub.setText("NATIVE RECOMPILATION • 60 FPS");
-        gameSub.setTextColor(Color.parseColor("#D4A359"));
-        gameSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        gameSub.setTypeface(Typeface.DEFAULT_BOLD);
-        gameSub.setGravity(Gravity.CENTER);
-        gameSub.setLetterSpacing(0.18f);
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        subLp.topMargin = dp(2);
-        subLp.bottomMargin = dp(18);
-        layout.addView(gameSub, subLp);
+        gameTitle.setLetterSpacing(0.04f);
+        LinearLayout.LayoutParams gtLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gtLp.topMargin = dp(4);
+        gtLp.bottomMargin = dp(14);
+        heroCard.addView(gameTitle, gtLp);
 
         LinearLayout launchBtn = new LinearLayout(this);
         launchBtn.setOrientation(LinearLayout.VERTICAL);
         launchBtn.setGravity(Gravity.CENTER);
-        launchBtn.setBackground(roundedBox(
-                Color.parseColor("#E84435"),
-                Color.parseColor("#F59B8E"),
-                2,
-                18
-        ));
+        GradientDrawable playBg = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.parseColor("#E84435"), Color.parseColor("#B52418")}
+        );
+        playBg.setCornerRadius(dp(14));
+        playBg.setStroke(dp(2), Color.parseColor("#F5B698"));
+        launchBtn.setBackground(playBg);
         launchBtn.setOnClickListener(v -> launchNativeGame());
 
         TextView launchBig = new TextView(this);
-        launchBig.setText(tr("JUGAR", "PLAY", "JOGAR"));
+        launchBig.setText(tr("▶  JUGAR AHORA", "▶  PLAY NOW", "▶  JOGAR AGORA"));
         launchBig.setTextColor(Color.WHITE);
-        launchBig.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        launchBig.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         launchBig.setTypeface(Typeface.SERIF, Typeface.BOLD);
         launchBig.setGravity(Gravity.CENTER);
         launchBig.setLetterSpacing(0.05f);
         launchBtn.addView(launchBig);
 
         TextView launchSmall = new TextView(this);
-        launchSmall.setText(tr("INICIAR JUEGO NATIVO", "LAUNCH NATIVE PORT", "INICIAR PORT NATIVO"));
+        launchSmall.setText(tr("INICIAR MOTOR NATIVO CON CONFIGURACIÓN GUARDADA", "LAUNCH NATIVE ENGINE WITH SAVED PROFILE", "INICIAR MOTOR NATIVO COM PERFIL SALVO"));
         launchSmall.setTextColor(Color.parseColor("#FFE4DF"));
-        launchSmall.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        launchSmall.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
         launchSmall.setTypeface(Typeface.DEFAULT_BOLD);
         launchSmall.setGravity(Gravity.CENTER);
-        launchSmall.setLetterSpacing(0.14f);
+        launchSmall.setLetterSpacing(0.10f);
         launchBtn.addView(launchSmall);
 
-        LinearLayout.LayoutParams launchLp = new LinearLayout.LayoutParams(
-                dp(280),
-                dp(72)
-        );
-        layout.addView(launchBtn, launchLp);
+        heroCard.addView(launchBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
 
         LinearLayout paramCard = new LinearLayout(this);
         paramCard.setOrientation(LinearLayout.HORIZONTAL);
         paramCard.setGravity(Gravity.CENTER_VERTICAL);
-        paramCard.setPadding(dp(18), dp(12), dp(18), dp(12));
-        paramCard.setBackground(roundedBox(
-                Color.parseColor("#211714"),
-                Color.parseColor("#5A3C34"),
-                1,
-                12
-        ));
-
-        LinearLayout.LayoutParams paramLp = new LinearLayout.LayoutParams(
-                dp(520),
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        paramLp.topMargin = dp(20);
+        paramCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+        paramCard.setBackground(roundedBox(Color.parseColor("#241916"), Color.parseColor("#543A32"), 1, 12));
+        LinearLayout.LayoutParams paramLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        paramLp.topMargin = dp(12);
 
         LinearLayout paramTextCol = new LinearLayout(this);
         paramTextCol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
 
         TextView paramHead = new TextView(this);
-        paramHead.setText(tr("IMAGEN ISO SELECCIONADA", "SELECTED DISC ISO", "IMAGEM ISO SELECIONADA"));
+        paramHead.setText(tr("DISCO ISO ACTIVO", "ACTIVE DISC ISO", "DISCO ISO ATIVO"));
         paramHead.setTextColor(Color.parseColor("#D4A359"));
-        paramHead.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        paramHead.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
         paramHead.setTypeface(Typeface.DEFAULT_BOLD);
-        paramHead.setLetterSpacing(0.1f);
+        paramHead.setLetterSpacing(0.10f);
         paramTextCol.addView(paramHead);
 
         isoInfoText = new TextView(this);
         isoInfoText.setText("War of the Monsters.iso");
         isoInfoText.setTextColor(Color.WHITE);
-        isoInfoText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        isoInfoText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         isoInfoText.setTypeface(Typeface.DEFAULT_BOLD);
         paramTextCol.addView(isoInfoText);
 
-        paramCard.addView(paramTextCol, colLp);
+        paramCard.addView(paramTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView changeBtn = new TextView(this);
-        changeBtn.setText(tr("CAMBIAR ISO", "CHANGE ISO", "TROCAR ISO"));
+        changeBtn.setText(tr("CAMBIAR", "CHANGE", "TROCAR"));
         changeBtn.setTextColor(Color.WHITE);
-        changeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        changeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         changeBtn.setTypeface(Typeface.DEFAULT_BOLD);
         changeBtn.setGravity(Gravity.CENTER);
-        changeBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
-        changeBtn.setBackground(roundedBox(
-                Color.parseColor("#3B2420"),
-                Color.parseColor("#D4A359"),
-                1,
-                10
-        ));
+        changeBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
+        changeBtn.setBackground(roundedBox(Color.parseColor("#3B2420"), Color.parseColor("#D4A359"), 1, 8));
         changeBtn.setOnClickListener(v -> openIsoPicker());
         paramCard.addView(changeBtn);
 
-        layout.addView(paramCard, paramLp);
-        return layout;
+        heroCard.addView(paramCard, paramLp);
+        leftCol.addView(heroCard);
+
+        // Right Column: 3 One-Tap Performance Presets
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setPadding(dp(16), dp(14), dp(16), dp(14));
+        rightCol.setBackground(roundedBox(Color.parseColor("#D91A1210"), Color.parseColor("#543A32"), 1, 16));
+
+        TextView profHdr = new TextView(this);
+        profHdr.setText(tr("PERFILES DE RENDIMIENTO (1 TOQUE)", "1-TAP PERFORMANCE PROFILES", "PERFIS DE DESEMPENHO (1 TOQUE)"));
+        profHdr.setTextColor(Color.parseColor("#E5A93C"));
+        profHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        profHdr.setTypeface(Typeface.DEFAULT_BOLD);
+        profHdr.setLetterSpacing(0.10f);
+        LinearLayout.LayoutParams phLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        phLp.bottomMargin = dp(8);
+        rightCol.addView(profHdr, phLp);
+
+        presetCards = new LinearLayout[3];
+        presetBadges = new TextView[3];
+        String[] pTitles = {
+                tr("⚡ Gama Media / Máx. FPS", "⚡ Mid-Range / Max FPS", "⚡ Intermediário / Máx. FPS"),
+                tr("⚖️ Equilibrado (Recomendado)", "⚖️ Balanced (Recommended)", "⚖️ Equilibrado (Recomendado)"),
+                tr("💎 Ultra Calidad (Gama Alta)", "💎 Ultra Quality (Flagship)", "💎 Ultra Qualidade (Topo de Linha)")
+        };
+        String[] pDescs = {
+                tr("360p • 60 FPS • FX Opt. • Sin Sombras CPU — Ideal Snapdragon 7s/6xx", "360p • 60 FPS • Opt. FX • Shadows Off — Ideal Snapdragon 7s/6xx", "360p • 60 FPS • FX Otim. • Sem Sombras — Ideal Snapdragon 7s/6xx"),
+                tr("540p • 60 FPS • FX Opt. • Sombras 30Hz — Fluido y Nítido", "540p • 60 FPS • Opt. FX • Shadows 30Hz — Smooth & Crisp", "540p • 60 FPS • FX Otim. • Sombras 30Hz — Fluido e Nítido"),
+                tr("720p HD • 60 FPS • FX Completos • Aniso 4x — Snapdragon 8+ Gen 1+", "720p HD • 60 FPS • Full FX • Aniso 4x — Snapdragon 8+ Gen 1+", "720p HD • 60 FPS • FX Completos • Aniso 4x — Snapdragon 8+ Gen 1+")
+        };
+        for (int idx = 0; idx < 3; ++idx) {
+            final int presetIdx = idx;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(12), dp(9), dp(12), dp(9));
+            card.setOnClickListener(v -> applyPerformancePreset(presetIdx));
+
+            LinearLayout topLine = new LinearLayout(this);
+            topLine.setOrientation(LinearLayout.HORIZONTAL);
+            topLine.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView t = new TextView(this);
+            t.setText(pTitles[idx]);
+            t.setTextColor(Color.WHITE);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            topLine.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView b = new TextView(this);
+            b.setText(tr("ACTIVO", "ACTIVE", "ATIVO"));
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            b.setTypeface(Typeface.DEFAULT_BOLD);
+            b.setPadding(dp(6), dp(2), dp(6), dp(2));
+            topLine.addView(b);
+
+            TextView d = new TextView(this);
+            d.setText(pDescs[idx]);
+            d.setTextColor(Color.parseColor("#C7BAB3"));
+            d.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dLp.topMargin = dp(2);
+
+            card.addView(topLine);
+            card.addView(d, dLp);
+
+            LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (idx < 2) pcLp.bottomMargin = dp(8);
+            rightCol.addView(card, pcLp);
+
+            presetCards[idx] = card;
+            presetBadges[idx] = b;
+        }
+
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.08f);
+        leftLp.rightMargin = dp(12);
+        dash.addView(leftCol, leftLp);
+        dash.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+
+        centerFrame.addView(dash, new FrameLayout.LayoutParams(dashW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        outerScroll.addView(centerFrame);
+        return outerScroll;
+    }
+
+    private void applyPerformancePreset(int idx) {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        SharedPreferences.Editor ed = prefs.edit();
+        ed.putString(KEY_HZ, "60");
+        ed.putString(KEY_INTERP, "0");
+        ed.putString(KEY_GSTRUNC, "0");
+        if (idx == 0) {
+            ed.putString(KEY_RES, "360");
+            ed.putString(KEY_SHADOWS, "0");
+            ed.putString(KEY_FX_DENSITY, "0");
+            ed.putString(KEY_TEXFILTER, "0");
+        } else if (idx == 1) {
+            ed.putString(KEY_RES, "540");
+            ed.putString(KEY_SHADOWS, "1");
+            ed.putString(KEY_FX_DENSITY, "0");
+            ed.putString(KEY_TEXFILTER, "0");
+        } else {
+            ed.putString(KEY_RES, "720");
+            ed.putString(KEY_SHADOWS, "1");
+            ed.putString(KEY_FX_DENSITY, "1");
+            ed.putString(KEY_TEXFILTER, "4");
+        }
+        ed.apply();
+
+        // Rebuild Settings controls so segmented buttons reflect the newly chosen preset
+        if (settingsCardView != null && contentContainer != null) {
+            int vis = settingsCardView.getVisibility();
+            contentContainer.removeView(settingsCardView);
+            settingsCardView = buildSettingsCard();
+            settingsCardView.setVisibility(vis);
+            contentContainer.addView(settingsCardView);
+        }
+        updateHeaderAndPresets();
+        Toast.makeText(this, tr("Perfil aplicado correctamente", "Profile applied", "Perfil aplicado"), Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateHeaderAndPresets() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String res = prefs.getString(KEY_RES, "540");
+        String hz = prefs.getString(KEY_HZ, "60");
+        String fx = prefs.getString(KEY_FX_DENSITY, "0");
+        String shadows = prefs.getString(KEY_SHADOWS, "1");
+        String texFilter = prefs.getString(KEY_TEXFILTER, "0");
+
+        if (activePresetChip != null) {
+            String fxStr = "1".equals(fx) ? tr("FX Full", "FX Full", "FX Full") : tr("FX Opt.", "FX Opt.", "FX Otim.");
+            activePresetChip.setText(res + "p • " + hz + " FPS • " + fxStr);
+        }
+
+        int matched = -1;
+        if ("360".equals(res) && "0".equals(shadows) && "0".equals(fx)) {
+            matched = 0;
+        } else if ("540".equals(res) && "1".equals(shadows) && "0".equals(fx) && "0".equals(texFilter)) {
+            matched = 1;
+        } else if (("720".equals(res) || "1080".equals(res)) && "1".equals(shadows) && "1".equals(fx)) {
+            matched = 2;
+        }
+
+        if (presetCards != null && presetBadges != null) {
+            for (int i = 0; i < 3; ++i) {
+                boolean active = (i == matched);
+                if (presetCards[i] != null) {
+                    presetCards[i].setBackground(roundedBox(
+                            active ? Color.parseColor("#3B1C18") : Color.parseColor("#241916"),
+                            active ? Color.parseColor("#E84435") : Color.parseColor("#4A3430"),
+                            active ? 2 : 1, 12
+                    ));
+                }
+                if (presetBadges[i] != null) {
+                    presetBadges[i].setVisibility(active ? View.VISIBLE : View.INVISIBLE);
+                    presetBadges[i].setTextColor(Color.WHITE);
+                    presetBadges[i].setBackground(roundedBox(Color.parseColor("#E84435"), 0, 0, 6));
+                }
+            }
+        }
     }
 
     // ---------------- Full Settings Card ----------------
     private View buildSettingsCard() {
         FrameLayout wrapper = new FrameLayout(this);
 
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int panelW = Math.min(screenW - dp(36), dp(820));
+
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(true);
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(
-                dp(540),
-                dp(280),
-                Gravity.CENTER
+                panelW,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER_HORIZONTAL
         );
+        scrollLp.topMargin = dp(6);
+        scrollLp.bottomMargin = dp(6);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(22), dp(18), dp(22), dp(22));
+        card.setPadding(dp(22), dp(16), dp(22), dp(20));
         card.setBackground(roundedBox(
-                Color.parseColor("#211714"),
+                Color.parseColor("#E61A1210"),
                 Color.parseColor("#D4A359"),
-                2,
-                18
+                1,
+                16
         ));
 
         TextView header = new TextView(this);
@@ -592,7 +848,7 @@ public class LauncherActivity extends Activity {
                 new String[]{"Español", "English", "Português-BR"},
                 new String[]{"es", "en", "pt"});
 
-        addSegmentedOption(card, tr("Saltar Launcher (vuelve con botón LAUNCHER arriba)", "Skip Launcher (return via top LAUNCHER button)", "Pular Launcher (volte pelo botão LAUNCHER no topo)"), KEY_SKIP_LAUNCHER, "0",
+        addSegmentedOption(card, tr("Saltar Launcher (vuelve con botón MENU arriba o Atrás)", "Skip Launcher (return via top MENU button or Back)", "Pular Launcher (volte pelo botão MENU no topo)"), KEY_SKIP_LAUNCHER, "0",
                 new String[]{tr("Desactivado", "Off", "Desativado"), tr("Activado (Directo al Juego)", "On (Launch Directly)", "Ativado (Direto ao Jogo)")},
                 new String[]{"0", "1"});
 
@@ -608,6 +864,10 @@ public class LauncherActivity extends Activity {
 
         addSegmentedOption(card, tr("Contador de FPS en Pantalla", "On-Screen FPS Counter", "Contador de FPS na Tela"), KEY_SHOW_FPS, "0",
                 new String[]{tr("Oculto", "Hidden", "Oculto"), tr("Visible (FPS)", "Visible (FPS)", "Visível (FPS)")},
+                new String[]{"0", "1"});
+
+        addSegmentedOption(card, tr("Partículas y Explosiones (FPS Boost)", "Particles & Explosions Density", "Partículas e Explosões (FPS Boost)"), KEY_FX_DENSITY, "0",
+                new String[]{tr("Optimizado (Recomendado)", "Optimized (Recommended)", "Otimizado (Recomendado)"), tr("Completo PS2", "Full PS2", "Completo PS2")},
                 new String[]{"0", "1"});
 
         addSegmentedOption(card, tr("Sombras Dinámicas (CPU)", "Dynamic Shadows (CPU)", "Sombras Dinâmicas (CPU)"), KEY_SHADOWS, "1",
@@ -628,8 +888,12 @@ public class LauncherActivity extends Activity {
 
         // Section: Controles y HUD Táctil
         addSectionHeader(card, tr("CÁMARA, CONTROLES Y HUD", "CAMERA, CONTROLS & HUD", "CÂMERA, CONTROLES E HUD"));
-        addSegmentedOption(card, tr("Cámara de Combate (Auto-Enfoque + Edificios + Giro Táctil)", "Combat Camera (Auto-Frame + Buildings + Touch Drag)", "Câmera de Combate (Auto-Foco + Prédios + Giro Tátil)"), KEY_CAMERA, "1",
-                new String[]{tr("Inteligente (Recomendada)", "Smart Auto (Recommended)", "Inteligente (Recomendada)"), tr("Clásica PS2", "Classic PS2", "Clássica PS2")},
+        addSegmentedOption(card, tr("Modo de Cámara", "Camera Style", "Estilo de Câmera"), KEY_CAMERA, "1",
+                new String[]{tr("Orbital Suave (Moderna)", "Smooth Orbital (Modern)", "Orbital Suave (Moderna)"), tr("Clásica PS2", "Classic PS2", "Clássica PS2")},
+                new String[]{"1", "0"});
+
+        addSegmentedOption(card, tr("Giro Táctil de Cámara (Zona Central)", "Touch Camera Swipe (Center Zone)", "Giro Tátil da Câmera (Zona Central)"), KEY_TOUCH_CAM, "1",
+                new String[]{tr("Zona Central Segura", "Safe Center Zone", "Zona Central Segura"), tr("Desactivado", "Off", "Desativado")},
                 new String[]{"1", "0"});
 
         addSegmentedOption(card, tr("Modo de Fijar Objetivo (Lock-On)", "Target Lock-On Mode", "Modo de Travar Alvo (Lock-On)"), KEY_LOCKTOGGLE, "1",
@@ -679,9 +943,9 @@ public class LauncherActivity extends Activity {
         resetBtn.setOnClickListener(v -> {
             SharedPreferences.Editor ed = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit();
             ed.remove(KEY_LANG).remove(KEY_RES).remove(KEY_HZ).remove(KEY_INTERP).remove(KEY_GSTRUNC).remove(KEY_TEXFILTER)
-              .remove(KEY_SHADOWS).remove(KEY_SHOW_FPS).remove(KEY_CAMERA).remove(KEY_SKIP_LAUNCHER)
-              .remove(KEY_LOCKTOGGLE).remove(KEY_HUD_SHOW).remove(KEY_HUD_SCALE).remove(KEY_HUD_OPACITY)
-              .remove(KEY_FMV).remove(KEY_ANNOUNCER).remove(KEY_ENEMYBARS).apply();
+              .remove(KEY_SHADOWS).remove(KEY_SHOW_FPS).remove(KEY_FX_DENSITY).remove(KEY_CAMERA).remove(KEY_TOUCH_CAM)
+              .remove(KEY_SKIP_LAUNCHER).remove(KEY_LOCKTOGGLE).remove(KEY_HUD_SHOW).remove(KEY_HUD_SCALE)
+              .remove(KEY_HUD_OPACITY).remove(KEY_FMV).remove(KEY_ANNOUNCER).remove(KEY_ENEMYBARS).apply();
             Toast.makeText(this, tr("Ajustes restablecidos.", "Settings reset to defaults.", "Ajustes redefinidos."), Toast.LENGTH_SHORT).show();
             recreate();
         });
@@ -772,6 +1036,7 @@ public class LauncherActivity extends Activity {
                     recreate();
                     return;
                 }
+                updateHeaderAndPresets();
                 for (int j = 0; j < values.length; ++j) {
                     boolean isSel = values[j].equals(val);
                     TextView b = btnList.get(j);
@@ -794,17 +1059,20 @@ public class LauncherActivity extends Activity {
 
     private View buildAboutCard() {
         FrameLayout wrapper = new FrameLayout(this);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int panelW = Math.min(screenW - dp(40), dp(740));
+
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(24), dp(20), dp(24), dp(20));
         card.setBackground(roundedBox(
-                Color.parseColor("#211714"),
+                Color.parseColor("#E61A1210"),
                 Color.parseColor("#D4A359"),
-                2,
-                18
+                1,
+                16
         ));
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(
-                dp(520),
+                panelW,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
         );
@@ -818,7 +1086,7 @@ public class LauncherActivity extends Activity {
         card.addView(h);
 
         TextView t = new TextView(this);
-        t.setText(tr("War of the Monsters — Port Nativo v1.1.0", "War of the Monsters — Native Port v1.1.0", "War of the Monsters — Port Nativo v1.1.0"));
+        t.setText(tr("War of the Monsters — Port Nativo v1.2.0", "War of the Monsters — Native Port v1.2.0", "War of the Monsters — Port Nativo v1.2.0"));
         t.setTextColor(Color.WHITE);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         t.setTypeface(Typeface.DEFAULT_BOLD);
@@ -831,21 +1099,21 @@ public class LauncherActivity extends Activity {
 
         TextView body = new TextView(this);
         body.setText(tr(
-                "• Arquitectura AOT: Recompilación estática nativa de SCUS_971.97 a C++20 para ARM64-v8a.\n" +
-                "• Cámara Inteligente: Auto-enfoque en combate (cuerpo a cuerpo y distancia), evasión de edificios y giro táctil arrastrando en pantalla.\n" +
-                "• Rendimiento Optimizado: Sombras CPU 16× más ligeras (64p/30Hz) y modo 30/60 FPS.\n" +
-                "• Cinemáticas Completas: Decodificador MPEG-2 integrado (.PSS) para historia y autocine.\n" +
-                "• HUD Personalizable y Mandos: Edita controles en vivo, vuelve al Launcher en 2 toques arriba o juega con mando Bluetooth/USB.",
-                "• AOT Architecture: Static native recompilation of SCUS_971.97 to C++20 for ARM64-v8a.\n" +
-                "• Smart Combat Camera: Auto-frames melee & ranged fights, avoids building occlusion, releases when disengaging, plus touch-drag rotation.\n" +
-                "• Optimized Performance: 16× lighter CPU shadows (64p/30Hz), optional FPS counter, and 30/60 FPS modes.\n" +
-                "• Full Cinematics: Built-in MPEG-2 (.PSS) decoder for story cutscenes and Drive-In attract screens.\n" +
-                "• Custom Touch HUD & Gamepads: Drag/resize controls live, return anytime via top LAUNCHER button, or use Bluetooth/USB controllers.",
-                "• Arquitetura AOT: Recompilação estática nativa de SCUS_971.97 em C++20 para ARM64-v8a.\n" +
-                "• Câmera Inteligente: Auto-enquadramento em combate (corpo a corpo e distância), desvio de prédios e giro tátil arrastando na tela.\n" +
-                "• Desempenho Otimizado: Sombras CPU 16× mais leves (64p/30Hz), contador de FPS e modos 30/60 FPS.\n" +
-                "• Cinemáticas Completas: Decodificador MPEG-2 (.PSS) integrado para história e Drive-In.\n" +
-                "• HUD Customizável e Controles: Ajuste botões ao vivo, volte ao Launcher pelo topo ou jogue com controle Bluetooth/USB."));
+                "• Arquitectura AOT v1.2: Recompilación estática ARM64 con batching GPU VtxStream y JobPool multi-hilo para evitar caídas en explosiones y combates 4P.\n" +
+                "• Cámara Limpia y Fijado R1: Orbital moderna sin tirones invasivos, con giro táctil en zona central segura y botón Fijar (R1) prioritario.\n" +
+                "• Perfiles de 1 Toque y FPS: Elige Gama Media, Equilibrado o Ultra desde la portada; activa contador de FPS + frame-time o exporta logs.\n" +
+                "• Cinemáticas y Guardado: Decodificador MPEG-2 (.PSS) integrado y escritura optimizada a memoria sin micro-tirones.\n" +
+                "• Salida Segura: Botón superior MENU (2 toques) o gesto Atrás para volver al Launcher al instante, más soporte Bluetooth/USB.",
+                "• AOT Architecture v1.2: Static ARM64 recompilation with GPU VtxStream batching & multi-thread JobPool to prevent drops in explosions and 4P brawls.\n" +
+                "• Clean Orbital Camera & R1 Lock-On: Smooth manual orbital view with safe center-zone touch swipe and reliable R1 target locking.\n" +
+                "• 1-Tap Profiles & Metrics: Pick Mid-Range, Balanced, or Ultra from the dashboard; toggle FPS + frame-time pill or export logs.\n" +
+                "• Cinematics & Saves: Built-in MPEG-2 (.PSS) decoder and debounced save-data syncing for hitch-free fights.\n" +
+                "• Easy Exit & Controllers: Top MENU dock (2 taps) or Back gesture returns cleanly to Launcher, plus full Bluetooth/USB gamepad support.",
+                "• Arquitetura AOT v1.2: Recompilação estática ARM64 com batching GPU VtxStream e JobPool multi-thread para evitar quedas em explosões e lutas 4P.\n" +
+                "• Câmera Limpa e Alvo R1: Câmera orbital suave com giro tátil seguro no centro da tela e trava de alvo R1 confiável.\n" +
+                "• Perfis em 1 Toque e FPS: Escolha Intermediário, Equilibrado ou Ultra no início; ative contador de FPS + ms ou exporte logs.\n" +
+                "• Cinemáticas e Saves: Decodificador MPEG-2 (.PSS) integrado e escrita de saves otimizada.\n" +
+                "• Saída Fácil e Controles: Barra MENU no topo (2 toques) ou Voltar retorna ao Launcher na hora, com suporte Bluetooth/USB."));
         body.setTextColor(Color.parseColor("#D6CBC5"));
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
@@ -872,6 +1140,7 @@ public class LauncherActivity extends Activity {
     }
 
     private void refreshState() {
+        updateHeaderAndPresets();
         // Tab indicator styling
         navHomeBtn.setBackground(activeTab == TAB_HOME ? roundedBox(Color.parseColor("#E84435"), 0, 0, 24) : null);
         navHomeBtn.setTextColor(activeTab == TAB_HOME ? Color.WHITE : Color.parseColor("#BFB3AD"));
@@ -960,16 +1229,18 @@ public class LauncherActivity extends Activity {
                 if (os == null) throw new Exception("Cannot open output stream");
                 StringBuilder sb = new StringBuilder();
                 SharedPreferences p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-                sb.append("=== War of the Monsters Native Android v1.1.0 Diagnostic Log ===\n");
+                sb.append("=== War of the Monsters Native Android v1.2.0 Diagnostic Log ===\n");
                 sb.append("Device: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL)
                   .append(" (").append(android.os.Build.HARDWARE).append(")\n");
                 sb.append("Android: ").append(android.os.Build.VERSION.RELEASE)
                   .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
                 sb.append("Settings: res=").append(p.getString(KEY_RES, "540"))
                   .append(" hz=").append(p.getString(KEY_HZ, "60"))
+                  .append(" fxDensity=").append(p.getString(KEY_FX_DENSITY, "0"))
                   .append(" shadows=").append(p.getString(KEY_SHADOWS, "1"))
                   .append(" interp=").append(p.getString(KEY_INTERP, "0"))
                   .append(" camera=").append(p.getString(KEY_CAMERA, "1"))
+                  .append(" touchCam=").append(p.getString(KEY_TOUCH_CAM, "1"))
                   .append(" texFilter=").append(p.getString(KEY_TEXFILTER, "0"))
                   .append(" lang=").append(p.getString(KEY_LANG, "es")).append("\n\n");
                 sb.append("=== logcat (last 600 lines) ===\n");
@@ -1471,7 +1742,9 @@ public class LauncherActivity extends Activity {
             String texFilter = prefs.getString(KEY_TEXFILTER, "0");
             String shadows = prefs.getString(KEY_SHADOWS, "1");
             String showFps = prefs.getString(KEY_SHOW_FPS, "0");
+            String fxDensity = prefs.getString(KEY_FX_DENSITY, "0");
             String camera = prefs.getString(KEY_CAMERA, "1");
+            String touchCam = prefs.getString(KEY_TOUCH_CAM, "1");
             String lockToggle = prefs.getString(KEY_LOCKTOGGLE, "1");
             String fmv = prefs.getString(KEY_FMV, "1");
             String hudShow = prefs.getString(KEY_HUD_SHOW, "1");
@@ -1501,11 +1774,13 @@ public class LauncherActivity extends Activity {
             envBundle.putString("WOTM_GSTRUNC", gsTrunc);
             envBundle.putString("WOTM_TEXFILTER", texFilter);
             envBundle.putString("WOTM_SHOW_FPS", showFps);
+            envBundle.putString("WOTM_FX_DENSITY", fxDensity);
             envBundle.putString("WOTM_NOSHADOW", "0".equals(shadows) ? "1" : null);
 
             // Controles y cámara
             envBundle.putString("WOTM_LOCKTOGGLE", lockToggle);
             envBundle.putString("WOTM_CAMERA", camera);
+            envBundle.putString("WOTM_TOUCH_CAM", touchCam);
             envBundle.putString("WOTM_HUD_SHOW", hudShow);
             envBundle.putString("WOTM_HUD_SCALE", hudScale);
             envBundle.putString("WOTM_HUD_OPACITY", hudOpacity);

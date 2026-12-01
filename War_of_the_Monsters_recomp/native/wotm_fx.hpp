@@ -464,8 +464,15 @@ public:
 private:
     JobPool() {
         int k;
-        if (const char *e = std::getenv("WOTM_DRAWTHREADS")) k = std::atoi(e);
+        if (const char *e = std::getenv("WOTM_DRAWTHREADS")) k = std::clamp(std::atoi(e), 0, 4);
+#if defined(__ANDROID__)
+        else {
+            const unsigned cores = std::thread::hardware_concurrency();
+            k = (cores >= 6u) ? 2 : (cores >= 4u ? 1 : 0);
+        }
+#else
         else k = 0;
+#endif
         for (int i = 0; i < k; ++i) { th_.emplace_back([this] { loop(); }); th_.back().detach(); }
         if (k > 0) std::fprintf(stderr, "[native] desenho: %d threads auxiliares (WOTM_DRAWTHREADS)\n", k);
     }
@@ -1327,7 +1334,15 @@ public:
             n = uint32_t(std::min<uint64_t>(n, ram.size - a));
             std::memcpy(dst + a, ram.p + a, n);
         };
+#if defined(__ANDROID__)
+        // Copy only active systems + lens flare packets instead of blindly memcpy'ing 1.2 MB (100 * 12000) every frame on the EE thread
+        for (const FxSystem &s : systems)
+            copy(s.base, fxaddr::stride);
+        for (uint32_t v = 0; v < 2; ++v)
+            copy(ram.u32(wotm::sym::lensFlarePacket + 4 * v), fxaddr::stride);
+#else
         copy(fxaddr::fx, fxaddr::count * fxaddr::stride);   // pos/vel/idade e pacotes (cabecalhos do wake, arco, sprine) ficam dentro de fx[i]
+#endif
         copy(fxaddr::textureInfo, 128 * 8);
         copy(fxaddr::texId, 128 * 2);
         copy(fxaddr::tex0, 128 * 8);
@@ -1336,9 +1351,15 @@ public:
         copy(addr::vu1FogParams, 16);
         copy(fxaddr::viewPrevMat, 4 * 64);
         copy(wotm::sym::Gusts, 16);   // rajadas do vento (stepBack)
+#if defined(__ANDROID__)
+        for (const FxSystem &s : systems) {
+            const uint32_t lo = s.base, hi = s.base + fxaddr::stride;
+            auto outside = [&](uint32_t a, uint32_t n) { return a < lo || uint64_t(a) + n > hi; };
+#else
         const uint32_t lo = fxaddr::fx, hi = fxaddr::fx + fxaddr::count * fxaddr::stride;
         auto outside = [&](uint32_t a, uint32_t n) { return a < lo || uint64_t(a) + n > hi; };
         for (const FxSystem &s : systems) {
+#endif
             const uint32_t b = s.base, n = uint32_t(std::max(s.n, 0)) + 1;
             copy(fxaddr::colors + 4 * ram.u32(b + fxoff::colorIndex), 4 * std::min<uint32_t>(ram.u32(b + fxoff::numColors), 256));
             // info.useThisColor (bit 0x200: rastro de poeira, frag) aponta para fora de fx[] (trailColoring da fase, 0x5B4F60 na VEGAS);
@@ -1692,7 +1713,15 @@ public:
 
     // Desenha (dentro de BeginMode3D, depois dos objetos opacos e translucidos). Testa profundidade, nao escreve.
     // eye: olho da camera (o W da neblina e medido a partir dele, como no VU1)
-    void draw(const Ram &ram, const TexFn &texture, const float eye[3]) {
+    static bool halfDensityFx() {
+        static const bool half = [] {
+            const char *e = std::getenv("WOTM_FX_DENSITY");
+            return e && (e[0] == '0' || e[0] == 'h' || e[0] == 'H');
+        }();
+        return half;
+    }
+
+    void draw(const Ram &ram, const TexFn &texture, const float eye[3], VtxStream *vs = nullptr) {
         static const bool off = std::getenv("WOTM_NOFX") != nullptr;
         if (off || (systems.empty() && synth.empty())) return;
         const Matrix mv = rlGetMatrixModelview();
@@ -1708,16 +1737,28 @@ public:
             s.key = -(mv.m2 * x + mv.m6 * y + mv.m10 * z + mv.m14) + ram.f32(s.base + fxoff::priority);
         }
         std::stable_sort(systems.begin(), systems.end(), [](const FxSystem &a, const FxSystem &b) { return a.key > b.key; });
+        const bool stream = vs && vs->ok();
+        int curBlend = -1;
         rlDrawRenderBatchActive();
         rlDisableDepthMask();
         rlDisableBackfaceCulling();
-        for (const FxSystem &s : systems) drawSystem(ram, s, texture, view);
-        for (const SynthSystem &s : synth) drawSynth(ram, s, texture, view);
-        rlDrawRenderBatchActive();
-        rlNormal3f(0.f, 0.f, 0.f);   // sem neblina para o que vem depois (overlay)
-        rlSetBlendMode(BLEND_ALPHA);
-        rlEnableDepthMask();
-        rlEnableBackfaceCulling();
+        for (const FxSystem &s : systems) drawSystem(ram, s, texture, view, stream ? vs : nullptr, curBlend);
+        for (const SynthSystem &s : synth) drawSynth(ram, s, texture, view, stream ? vs : nullptr, curBlend);
+        if (stream && !vs->empty()) {
+            vs->state([] {
+                rlNormal3f(0.f, 0.f, 0.f);
+                rlSetBlendMode(BLEND_ALPHA);
+                rlEnableDepthMask();
+                rlEnableBackfaceCulling();
+            });
+            vs->flush();
+        } else {
+            rlDrawRenderBatchActive();
+            rlNormal3f(0.f, 0.f, 0.f);   // sem neblina para o que vem depois (overlay)
+            rlSetBlendMode(BLEND_ALPHA);
+            rlEnableDepthMask();
+            rlEnableBackfaceCulling();
+        }
     }
 
     // Cor RGBA (0x80 = 1,0) da particula com idade `age`, como loadColors
@@ -2487,7 +2528,7 @@ public:
 
 private:
     // Sistema sintetico (synth): o caminho dos sprites do drawSystem/forEachQuad com as particulas daqui
-    void drawSynth(const Ram &ram, const SynthSystem &s, const TexFn &texture, const FxView &view) {
+    void drawSynth(const Ram &ram, const SynthSystem &s, const TexFn &texture, const FxView &view, VtxStream *vs, int &curBlend) {
         if (s.sprites.empty()) return;
         const uint32_t tinfo = fxaddr::textureInfo + 8 * (s.texInfo & 127);
         const uint32_t k = ram.u16(tinfo + 2) & 127;
@@ -2495,8 +2536,38 @@ private:
         const uint64_t t0 = uint64_t(ram.u32(fxaddr::tex0 + 8 * k)) | (uint64_t(ram.u32(fxaddr::tex0 + 8 * k + 4)) << 32);
         unsigned tex = (ram.s16(tinfo) > 0 && id) ? texture(id, t0) : 0;
         if (!tex) tex = blobTexture();
-        rlDrawRenderBatchActive();
         const uint8_t blend = blendFor(s.alphaContext);
+        if (vs) {
+            if (curBlend != int(blend)) {
+                curBlend = int(blend);
+                vs->state([blend] { gsBlend(blend); });
+            }
+            float sn[3];
+            shaderNormalVals(0.f, true, true, gsBlendPremul(blend), 0, sn);
+            vs->begin(RL_TRIANGLES, tex);
+            vs->normal(sn[0], sn[1], sn[2]);
+            static const int triIdx[6] = {0, 1, 2, 0, 2, 3};
+            for (const SynthSprite &q : s.sprites) {
+                const float depth = view.depth[0] * q.p[0] + view.depth[1] * q.p[1] + view.depth[2] * q.p[2] + view.depth[3];
+                const float half = 0.5f * std::fabs(q.size), r = depth > 0.f ? std::min(half, 0.25f * depth) : half;
+                float c[4][3];
+                const float sx[4] = {-1, 1, 1, -1}, sy[4] = {-1, -1, 1, 1};
+                for (int j = 0; j < 4; ++j)
+                    for (int a = 0; a < 3; ++a) c[j][a] = q.p[a] + r * (view.right[a] * sx[j] + view.up[a] * sy[j]);
+                if (fogged(view, c)) continue;
+                const bool fu = (q.sel & 2) == 0, fv = (q.sel & 1) == 0;
+                const float u0 = fu ? 1.f : 0.f, u1 = 1.f - u0, v0 = fv ? 1.f : 0.f, v1 = 1.f - v0;
+                const float uv[4][2] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
+                const uint32_t col = s_tint ? tinted(q.rgba, s_tint) : q.rgba;
+                vs->color(uint8_t(col & 255), uint8_t((col >> 8) & 255), uint8_t((col >> 16) & 255), uint8_t(col >> 24));
+                for (int qv : triIdx) {
+                    vs->texcoord(uv[qv][0], uv[qv][1]);
+                    vs->vertex(c[qv][0], c[qv][1], c[qv][2]);
+                }
+            }
+            return;
+        }
+        rlDrawRenderBatchActive();
         gsBlend(blend);
         shaderNormal(0.f, true, true, gsBlendPremul(blend));
         rlBegin(RL_QUADS);
@@ -2522,7 +2593,7 @@ private:
         rlSetTexture(0);
     }
 
-    void drawSystem(const Ram &ram, const FxSystem &s, const TexFn &texture, const FxView &view) {
+    void drawSystem(const Ram &ram, const FxSystem &s, const TexFn &texture, const FxView &view, VtxStream *vs, int &curBlend) {
         const TintScope tintScope(s.tint);
         const uint32_t b = s.base;
         const uint32_t pos = ram.u32(b + fxoff::pos), vel = ram.u32(b + fxoff::vel), age = ram.u32(b + fxoff::age);
@@ -2541,13 +2612,149 @@ private:
             return gl ? gl : blobTexture();
         };
 
-        rlDrawRenderBatchActive();
         const uint8_t blend = blendFor(ram.u32(b + fxoff::alphaContext));
+        auto A = [&](int i) { return haveAge ? int(ram.s16(age + 2 * uint32_t(i))) : 0; };
+        const bool thinHeavy = halfDensityFx() && s.n > 20 &&
+                               (s.type == FX_SPRITE || s.type == FX_TEXSPRITE || s.type == FX_DUSTTRAIL);
+        static const int triIdx[6] = {0, 1, 2, 0, 2, 3};
+
+        if (vs) {
+            if (curBlend != int(blend)) {
+                curBlend = int(blend);
+                vs->state([blend] { gsBlend(blend); });
+            }
+            float sn[3];
+            const bool premul = gsBlendPremul(blend);
+
+            if (s.type == FX_LINE) {
+                shaderNormalVals(0.f, false, true, premul, 0, sn);
+                vs->begin(RL_LINES, gsWhiteTexture());
+                vs->normal(sn[0], sn[1], sn[2]);
+                for (int i = 0; i < s.n; ++i) {
+                    float h[3], t[3];
+                    uint32_t c;
+                    if (!lineVu(ram, b, view, i, h, t, c)) continue;
+                    const uint32_t c0 = s_tint ? tinted(c, s_tint) : c;
+                    const uint32_t c1 = c0 & 0x00FFFFFFu;
+                    vs->color(uint8_t(c0 & 255), uint8_t((c0 >> 8) & 255), uint8_t((c0 >> 16) & 255), uint8_t(c0 >> 24));
+                    vs->vertex(h[0], h[1], h[2]);
+                    vs->color(uint8_t(c1 & 255), uint8_t((c1 >> 8) & 255), uint8_t((c1 >> 16) & 255), 0);
+                    vs->vertex(t[0], t[1], t[2]);
+                }
+                return;
+            }
+
+            shaderNormalVals(0.f, true, true, premul, 0, sn);
+            auto emitCol = [&](uint32_t c) {
+                if (s_tint) c = tinted(c, s_tint);
+                vs->color(uint8_t(c & 255), uint8_t((c >> 8) & 255), uint8_t((c >> 16) & 255), uint8_t(c >> 24));
+            };
+
+            if (s.type == FX_ARC || s.type == FX_ARC2 || s.type == FX_CHAIN) {
+                const unsigned tex = texFor(0);
+                const bool repS = s.type == FX_CHAIN;
+                if (repS) vs->state([tex] { rlTextureParameters(tex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_REPEAT); });
+                vs->begin(RL_TRIANGLES, tex);
+                vs->normal(sn[0], sn[1], sn[2]);
+                arcQuads(ram, s, view, [&](int, const float c[4][3], const float uv[4][2], const uint32_t col[2], int mask) {
+                    if (fogged(view, c)) return;
+                    static const int tri[2][3] = {{0, 1, 3}, {1, 3, 2}};
+                    for (int t = 0; t < 2; ++t) {
+                        if (!(mask & (1 << t))) continue;
+                        for (int k : tri[t]) {
+                            emitCol(k < 2 ? col[0] : col[1]);
+                            vs->texcoord(uv[k][0], uv[k][1]);
+                            vs->vertex(c[k][0], c[k][1], c[k][2]);
+                        }
+                    }
+                });
+                if (repS) vs->state([tex] { rlTextureParameters(tex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP); });
+                return;
+            }
+
+            if (s.type == FX_SPRINE) {
+                vs->begin(RL_TRIANGLES, texFor(0));
+                vs->normal(sn[0], sn[1], sn[2]);
+                sprineQuads(ram, s, view, [&](int, const float c[4][3], const float uv[4][2], uint32_t col) {
+                    if (fogged(view, c)) return;
+                    emitCol(col);
+                    for (int k : triIdx) {
+                        vs->texcoord(uv[k][0], uv[k][1]);
+                        vs->vertex(c[k][0], c[k][1], c[k][2]);
+                    }
+                });
+                return;
+            }
+
+            const bool strip = isStrip(s.type), perFrame = s.type == FX_TEXSPRITE;
+            const unsigned stripTex = strip ? texFor(0) : 0;
+            const bool repS = s.type == FX_STRIPE && stripTex != 0;
+            if (repS) vs->state([stripTex] { rlTextureParameters(stripTex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_REPEAT); });
+
+            if (perFrame) {
+                // Sort flipbook particles by resolved GL texture ID so explosions batch into ~2-4 draws instead of 100+ single-quad flushes
+                struct FlipQuad { unsigned tex; float c[4][3]; float uv[4][2]; uint32_t col[2]; };
+                static thread_local std::vector<FlipQuad> fq;
+                fq.clear();
+                forEachQuad(ram, s, view, [&](int i, const float c[4][3], const float uv[4][2]) {
+                    if (thinHeavy && (i & 1)) return;
+                    FlipQuad q;
+                    q.tex = texFor(texFrame(ram, b, i, A(i)));
+                    std::memcpy(q.c, c, sizeof q.c);
+                    std::memcpy(q.uv, uv, sizeof q.uv);
+                    quadColor(ram, s, view, i, q.col);
+                    fq.push_back(q);
+                });
+                std::stable_sort(fq.begin(), fq.end(), [](const FlipQuad &a, const FlipQuad &b) { return a.tex < b.tex; });
+                unsigned cur = ~0u;
+                for (const FlipQuad &q : fq) {
+                    if (q.tex != cur) {
+                        vs->begin(RL_TRIANGLES, q.tex);
+                        vs->normal(sn[0], sn[1], sn[2]);
+                        cur = q.tex;
+                    }
+                    for (int k : triIdx) {
+                        emitCol(q.col[k < 2 ? 0 : 1]);
+                        vs->texcoord(q.uv[k][0], q.uv[k][1]);
+                        vs->vertex(q.c[k][0], q.c[k][1], q.c[k][2]);
+                    }
+                }
+            } else {
+                unsigned cur = ~0u;
+                forEachQuad(ram, s, view, [&](int i, const float c[4][3], const float uv[4][2]) {
+                    if (thinHeavy && (i & 1)) return;
+                    const unsigned tex = strip ? stripTex : texFor(0);
+                    if (tex != cur) {
+                        vs->begin(RL_TRIANGLES, tex);
+                        vs->normal(sn[0], sn[1], sn[2]);
+                        cur = tex;
+                    }
+                    uint32_t col[2];
+                    quadColor(ram, s, view, i, col);
+                    if (col[0] == col[1]) {
+                        emitCol(col[0]);
+                        for (int k : triIdx) {
+                            vs->texcoord(uv[k][0], uv[k][1]);
+                            vs->vertex(c[k][0], c[k][1], c[k][2]);
+                        }
+                    } else {
+                        for (int k : triIdx) {
+                            emitCol(col[k < 2 ? 0 : 1]);
+                            vs->texcoord(uv[k][0], uv[k][1]);
+                            vs->vertex(c[k][0], c[k][1], c[k][2]);
+                        }
+                    }
+                });
+            }
+            if (repS) vs->state([stripTex] { rlTextureParameters(stripTex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP); });
+            return;
+        }
+
+        rlDrawRenderBatchActive();
         gsBlend(blend);
         // neblina no shader do Scene::draw: o XGKICK das particulas leva PRIM.FGE em todos os tipos medidos pela checagem VU1 (sprite,
         // texSprite, stripe, strite, arco, sprine, frag, pedestre, dustTrail); alfa do GS (texturas com alfa cru); o draw zera no fim
         shaderNormal(0.f, true, true, gsBlendPremul(blend));
-        auto A = [&](int i) { return haveAge ? int(ram.s16(age + 2 * uint32_t(i))) : 0; };
 
         if (s.type == FX_LINE) {
             shaderNormal(0.f, false, true, gsBlendPremul(blend));   // PRIM 0x49 sem FGE: a neblina ja vem no alfa (lineVu)
@@ -2616,6 +2823,7 @@ private:
         unsigned cur = ~0u;
         bool open = false;
         forEachQuad(ram, s, view, [&](int i, const float c[4][3], const float uv[4][2]) {
+            if (thinHeavy && (i & 1)) return;
             const int ag = A(i);
             const unsigned tex = strip ? stripTex : texFor(perFrame ? texFrame(ram, b, i, ag) : 0);
             if (tex != cur || !open) {

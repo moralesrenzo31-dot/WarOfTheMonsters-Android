@@ -254,9 +254,17 @@ namespace
         TouchOwnerKind kind = OWN_NONE;
         int sub = -1; // elemId for OWN_BTN
         Vector2 lastPos{0.0f, 0.0f};
+        Vector2 startPos{0.0f, 0.0f};
+        bool dragEngaged = false;
     };
     std::vector<TouchOwner> g_touchOwners;
     int g_dragTouchId = -1;
+
+    inline bool touchCamEnabled()
+    {
+        const char *e = std::getenv("WOTM_TOUCH_CAM");
+        return !(e && (e[0] == '0' || e[0] == 'f' || e[0] == 'F'));
+    }
 
     inline TouchOwner *findTouchOwner(int id)
     {
@@ -664,7 +672,7 @@ namespace
 
     struct HudStrings
     {
-        const char *hide, *show, *edit, *save, *launcher, *exitConfirm, *move;
+        const char *hide, *show, *edit, *save, *launcher, *exitConfirm, *exitHint, *move;
         const char *attack, *grab, *heavy, *jump, *ulti1, *ulti2;
         const char *lock, *shield, *dodgeL, *dodgeR, *taunt, *pause;
         const char *resetElem, *sizeMinusFmt, *sizePlus, *opacFmt, *editingFmt, *editHint;
@@ -672,19 +680,22 @@ namespace
 
     const HudStrings &hudStrings()
     {
-        static const HudStrings kEs = {"OCULTAR", "CONTROLES", "AJUSTAR HUD", "GUARDAR", "LAUNCHER", "SALIR?", "MOVER",
+        static const HudStrings kEs = {"OCULTAR", "MOSTRAR", "AJUSTAR", "GUARDAR", "MENU", "SALIR?",
+                                       "Toca SALIR? o Atras otra vez para volver al Launcher", "MOVER",
                                        "ATACAR",  "AGARRAR",   "FUERTE",      "SALTAR",  "ULTI 1",   "ULTI 2",
                                        "FIJAR",   "ESCUDO",    "ESQ I",       "ESQ D",   "BURLA",    "PAUSA",
                                        "RESET ELEM", "- TAM (%.0f%%)", "+ TAM", "OPAC: %.0f%%",
                                        "EDITANDO: %s | TAMANO: %.0f%% (Toca otro para cambiar)",
                                        "Toca un boton para seleccionarlo, usa [+ TAM] / [- TAM] para escalarlo o arrastralo."};
-        static const HudStrings kEn = {"HIDE",    "CONTROLS",  "EDIT HUD",    "SAVE",    "LAUNCHER", "EXIT?",  "MOVE",
+        static const HudStrings kEn = {"HIDE",    "SHOW",    "EDIT",    "SAVE",    "MENU", "EXIT?",
+                                       "Tap EXIT? or Back again to return to Launcher", "MOVE",
                                        "ATTACK",  "GRAB",      "HEAVY",       "JUMP",    "ULTI 1",   "ULTI 2",
                                        "LOCK",    "BLOCK",     "DODGE L",     "DODGE R", "TAUNT",    "PAUSE",
                                        "RESET BTN", "- SIZE (%.0f%%)", "+ SIZE", "OPAC: %.0f%%",
                                        "EDITING: %s | SIZE: %.0f%% (Tap another to switch)",
                                        "Tap any button to select it, use [+ SIZE] / [- SIZE] to resize, or drag to move."};
-        static const HudStrings kPt = {"OCULTAR", "CONTROLES", "AJUSTAR HUD", "SALVAR",  "LAUNCHER", "SAIR?",  "MOVER",
+        static const HudStrings kPt = {"OCULTAR", "MOSTRAR", "AJUSTAR", "SALVAR",  "MENU", "SAIR?",
+                                       "Toque SAIR? ou Voltar novamente para ir ao Launcher", "MOVER",
                                        "ATACAR",  "AGARRAR",   "FORTE",       "PULAR",   "ULTI 1",   "ULTI 2",
                                        "TRAVAR",  "DEFESA",    "ESQ E",       "ESQ D",   "PROVOC",   "PAUSA",
                                        "RESETAR", "- TAM (%.0f%%)", "+ TAM", "OPAC: %.0f%%",
@@ -942,6 +953,16 @@ uint32_t ps2AndroidPeekTouchState()
     return (g_touchStatePacked & 0xFFFF0000u) | touchLow;
 }
 
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *)
+{
+    if (vm)
+    {
+        std::lock_guard<std::mutex> lk(g_jniMutex);
+        g_androidJvm = vm;
+    }
+    return JNI_VERSION_1_6;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_ps2x_runner_GameActivity_nativeRegisterActivity(JNIEnv *env, jobject thiz)
 {
@@ -1038,15 +1059,18 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         g_draggedElement = -1;
     }
 
-    // Top control pills: [LAUNCHER] [OCULTAR] [AJUSTAR HUD]
-    const float topBtnW = 104.0f * baseScale;
-    const float topBtnH = 34.0f * baseScale;
-    const float topGap = 6.0f * baseScale;
+    // Unified Top Dock Capsule: [MENU] | [OCULTAR/MOSTRAR] | [AJUSTAR/GUARDAR]
+    const float topBtnW = 92.0f * baseScale;
+    const float topBtnH = 30.0f * baseScale;
+    const float topGap = 5.0f * baseScale;
     const float topTotalW = topBtnW * 3.0f + topGap * 2.0f;
     const float topStartX = sw * 0.5f - topTotalW * 0.5f;
-    const Rectangle launcherRect{topStartX, 8.0f * baseScale, topBtnW, topBtnH};
-    const Rectangle toggleRect{topStartX + topBtnW + topGap, 8.0f * baseScale, topBtnW, topBtnH};
-    const Rectangle editRect{topStartX + (topBtnW + topGap) * 2.0f, 8.0f * baseScale, topBtnW, topBtnH};
+    const float topY = 8.0f * baseScale;
+    const Rectangle dockCapsule{topStartX - 8.0f * baseScale, topY - 4.0f * baseScale,
+                                topTotalW + 16.0f * baseScale, topBtnH + 8.0f * baseScale};
+    const Rectangle launcherRect{topStartX, topY, topBtnW, topBtnH};
+    const Rectangle toggleRect{topStartX + topBtnW + topGap, topY, topBtnW, topBtnH};
+    const Rectangle editRect{topStartX + (topBtnW + topGap) * 2.0f, topY, topBtnW, topBtnH};
 
     bool launcherHit = false;
     bool toggleHit = false;
@@ -1097,7 +1121,8 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         }
     }
     const double nowTime = GetTime();
-    if (launcherHit && !g_prevLauncherDown)
+    const bool backPressed = IsKeyPressed(KEY_BACK);
+    if ((launcherHit && !g_prevLauncherDown) || backPressed)
     {
         if (nowTime <= g_launcherConfirmUntil)
         {
@@ -1111,7 +1136,7 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         }
         else
         {
-            g_launcherConfirmUntil = nowTime + 2.5;
+            g_launcherConfirmUntil = nowTime + 2.8;
         }
     }
     g_prevLauncherDown = launcherHit;
@@ -1141,30 +1166,45 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     }
     g_prevEditToggleDown = editHit;
 
-    // Draw top pills (always visible even when touch controls are hidden so user can always return to Launcher/Settings)
+    // Draw top dock capsule (always visible even when touch controls are hidden so user can always return to Launcher/Settings)
     const HudStrings &hs = hudStrings();
     {
         const Color gold{212, 163, 89, 255};
-        const int fs = std::max(9, static_cast<int>(11.5f * baseScale));
+        const int fs = std::max(9, static_cast<int>(11.0f * baseScale));
 
-        const Color launchBg = launcherConfirmActive ? Color{185, 42, 34, 225} : Color{16, 18, 25, 180};
-        const Color launchBorder = launcherConfirmActive ? Color{255, 120, 80, 255} : Color{225, 130, 75, 220};
-        DrawRectangleRounded(launcherRect, 0.5f, 8, withA(launchBg, launcherConfirmActive ? 230 : 185));
-        DrawRectangleRoundedLinesEx(launcherRect, 0.5f, 8, std::max(1.0f, 1.5f * baseScale), withA(launchBorder, 230));
+        DrawRectangleRounded(dockCapsule, 0.5f, 10, withA(Color{10, 12, 18, 210}, 205));
+        DrawRectangleRoundedLinesEx(dockCapsule, 0.5f, 10, std::max(1.0f, 1.2f * baseScale), withA(Color{255, 255, 255, 42}, 70));
+
+        const Color launchBg = launcherConfirmActive ? Color{198, 46, 36, 235} : Color{22, 26, 36, 200};
+        const Color launchBorder = launcherConfirmActive ? Color{255, 135, 95, 255} : Color{225, 130, 75, 220};
+        DrawRectangleRounded(launcherRect, 0.5f, 8, withA(launchBg, launcherConfirmActive ? 235 : 205));
+        DrawRectangleRoundedLinesEx(launcherRect, 0.5f, 8, std::max(1.0f, 1.3f * baseScale), withA(launchBorder, 230));
         drawLabel(launcherConfirmActive ? hs.exitConfirm : hs.launcher, launcherRect.x + launcherRect.width * 0.5f,
                   launcherRect.y + (launcherRect.height - fs) * 0.5f, fs,
                   launcherConfirmActive ? WHITE : Color{255, 215, 175, 245});
 
-        DrawRectangleRounded(toggleRect, 0.5f, 8, withA(Color{16, 18, 25, 180}, 180));
-        DrawRectangleRoundedLinesEx(toggleRect, 0.5f, 8, std::max(1.0f, 1.5f * baseScale), withA(gold, 200));
+        DrawRectangleRounded(toggleRect, 0.5f, 8, withA(Color{22, 26, 36, 200}, 200));
+        DrawRectangleRoundedLinesEx(toggleRect, 0.5f, 8, std::max(1.0f, 1.3f * baseScale), withA(gold, 195));
         drawLabel(g_showTouchOverlay ? hs.hide : hs.show, toggleRect.x + toggleRect.width * 0.5f,
                   toggleRect.y + (toggleRect.height - fs) * 0.5f, fs, Color{245, 232, 205, 240});
 
         const Color editCol = g_editMode ? Color{80, 220, 120, 255} : gold;
-        DrawRectangleRounded(editRect, 0.5f, 8, withA(Color{16, 18, 25, 180}, 180));
-        DrawRectangleRoundedLinesEx(editRect, 0.5f, 8, std::max(1.0f, 1.5f * baseScale), withA(editCol, 210));
+        DrawRectangleRounded(editRect, 0.5f, 8, withA(Color{22, 26, 36, 200}, 200));
+        DrawRectangleRoundedLinesEx(editRect, 0.5f, 8, std::max(1.0f, 1.3f * baseScale), withA(editCol, 205));
         drawLabel(g_editMode ? hs.save : hs.edit, editRect.x + editRect.width * 0.5f,
                   editRect.y + (editRect.height - fs) * 0.5f, fs, g_editMode ? Color{100, 255, 150, 255} : Color{245, 232, 205, 240});
+
+        if (launcherConfirmActive)
+        {
+            const int hfs = std::max(10, static_cast<int>(11.5f * baseScale));
+            const int htw = MeasureText(hs.exitHint, hfs);
+            const Rectangle hintRc{sw * 0.5f - (htw + 24.0f * baseScale) * 0.5f,
+                                   dockCapsule.y + dockCapsule.height + 5.0f * baseScale,
+                                   htw + 24.0f * baseScale, static_cast<float>(hfs + 10)};
+            DrawRectangleRounded(hintRc, 0.45f, 8, Color{150, 28, 22, 225});
+            DrawRectangleRoundedLinesEx(hintRc, 0.45f, 8, 1.2f, Color{255, 165, 120, 230});
+            drawLabel(hs.exitHint, sw * 0.5f, hintRc.y + 5.0f, hfs, WHITE);
+        }
     }
 
     if (!g_showTouchOverlay)
@@ -1631,11 +1671,20 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             }
             else if (it->kind == OWN_CAMERA)
             {
-                cameraDragActive = true;
-                if (jumpDist < 180.0f * baseScale)
+                if (!touchCamEnabled())
                 {
-                    camDragDx += deltaX;
-                    camDragDy += deltaY;
+                    eraseOwner = true;
+                }
+                else
+                {
+                    if (!it->dragEngaged && std::hypot(p.x - it->startPos.x, p.y - it->startPos.y) >= 12.0f * baseScale)
+                        it->dragEngaged = true;
+                    cameraDragActive = true;
+                    if (it->dragEngaged && jumpDist < 140.0f * baseScale)
+                    {
+                        camDragDx += deltaX;
+                        camDragDy += deltaY;
+                    }
                 }
             }
             else if (it->kind == OWN_STICK)
@@ -1861,19 +1910,42 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                     break;
                 }
             }
-            else if (!cameraDragActive)
+            else if (!cameraDragActive && touchCamEnabled())
             {
-                // Touch landed on free open screen space: bind smooth touch-drag camera rotation (right analog stick)
-                g_touchOwners.push_back({tid, OWN_CAMERA, -1, p});
-                cameraDragActive = true;
+                // Restrict touch camera rotation strictly to the clean center corridor with generous clearance from all controls
+                const float minCamX = sw * 0.28f;
+                const float maxCamX = sw * 0.72f;
+                const float minCamY = 64.0f * baseScale;
+                const float maxCamY = sh - 48.0f * baseScale;
+                bool inSafeZone = (p.x >= minCamX && p.x <= maxCamX && p.y >= minCamY && p.y <= maxCamY);
+                if (inSafeZone)
+                {
+                    const float buf = 28.0f * baseScale;
+                    if (std::hypot(p.x - stickCx, p.y - stickCy) < stickR + buf ||
+                        std::hypot(p.x - dpadCx, p.y - dpadCy) < dpadStep + dpadHalf + buf)
+                        inSafeZone = false;
+                    for (const ActionBtn &b : buttons)
+                    {
+                        if (std::hypot(p.x - b.cx, p.y - b.cy) < b.r + buf)
+                        {
+                            inSafeZone = false;
+                            break;
+                        }
+                    }
+                }
+                if (inSafeZone)
+                {
+                    g_touchOwners.push_back({tid, OWN_CAMERA, -1, p, p, false});
+                    cameraDragActive = true;
+                }
             }
         }
 
-        // Convert smooth screen-drag delta into DualShock 2 right-stick (rx, ry), clearing orbit's 0.20 radial deadzone cleanly
+        // Convert smooth center-zone swipe delta into DualShock 2 right-stick (rx, ry), clearing orbit's 0.20 radial deadzone proportionally
         const float dragMag = std::hypot(camDragDx, camDragDy);
-        if (cameraDragActive && dragMag > 1.2f * baseScale)
+        if (cameraDragActive && dragMag > 1.5f * baseScale)
         {
-            const float norm = std::min(1.0f, 0.26f + (dragMag / std::max(1.0f, 26.0f * baseScale)) * 0.74f);
+            const float norm = std::min(1.0f, 0.21f + (dragMag / std::max(1.0f, 36.0f * baseScale)) * 0.79f);
             const float rnx = (camDragDx / dragMag) * norm;
             const float rny = (camDragDy / dragMag) * norm;
             rxByte = static_cast<uint8_t>(std::clamp(int(128.0f + rnx * 127.0f), 0, 255));
