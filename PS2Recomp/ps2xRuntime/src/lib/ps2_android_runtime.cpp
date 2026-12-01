@@ -563,6 +563,34 @@ namespace
 
     enum class Icon { Claw, Smash, Grab, Jump, Star, Roar, Shield, Target, Taunt, Pause, DodgeL, DodgeR };
 
+    struct HudStrings
+    {
+        const char *hide, *show, *edit, *save, *move;
+        const char *attack, *grab, *heavy, *jump, *ulti1, *ulti2;
+        const char *lock, *shield, *dodgeL, *dodgeR, *taunt, *pause;
+    };
+
+    const HudStrings &hudStrings()
+    {
+        static const HudStrings kEs = {"OCULTAR", "CONTROLES", "AJUSTAR HUD", "GUARDAR", "MOVER",
+                                       "ATACAR",  "AGARRAR",   "FUERTE",      "SALTAR",  "ULTI 1", "ULTI 2",
+                                       "FIJAR",   "ESCUDO",    "ESQ I",       "ESQ D",   "BURLA",  "PAUSA"};
+        static const HudStrings kEn = {"HIDE",    "CONTROLS",  "EDIT HUD",    "SAVE",    "MOVE",
+                                       "ATTACK",  "GRAB",      "HEAVY",       "JUMP",    "ULTI 1", "ULTI 2",
+                                       "LOCK",    "BLOCK",     "DODGE L",     "DODGE R", "TAUNT",  "PAUSE"};
+        static const HudStrings kPt = {"OCULTAR", "CONTROLES", "AJUSTAR HUD", "SALVAR",  "MOVER",
+                                       "ATACAR",  "AGARRAR",   "FORTE",       "PULAR",   "ULTI 1", "ULTI 2",
+                                       "TRAVAR",  "DEFESA",    "ESQ E",       "ESQ D",   "PROVOC", "PAUSA"};
+        static const int lang = [] {
+            const char *e = std::getenv("WOTM_LANG");
+            if (!e) return 0;
+            if (e[0] == 'e' || e[0] == 'E') return 1;
+            if (e[0] == 'p' || e[0] == 'P') return 2;
+            return 0;
+        }();
+        return lang == 1 ? kEn : (lang == 2 ? kPt : kEs);
+    }
+
     struct ActionBtn
     {
         int elemId;
@@ -943,18 +971,19 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     g_prevEditToggleDown = editHit;
 
     // Draw top pills
+    const HudStrings &hs = hudStrings();
     {
         const Color gold{212, 163, 89, 255};
         DrawRectangleRounded(toggleRect, 0.5f, 8, withA(Color{16, 18, 25, 180}, 180));
         DrawRectangleRoundedLinesEx(toggleRect, 0.5f, 8, std::max(1.0f, 1.5f * baseScale), withA(gold, 200));
         const int fs = std::max(9, static_cast<int>(12 * baseScale));
-        drawLabel(g_showTouchOverlay ? "OCULTAR" : "CONTROLES", toggleRect.x + toggleRect.width * 0.5f,
+        drawLabel(g_showTouchOverlay ? hs.hide : hs.show, toggleRect.x + toggleRect.width * 0.5f,
                   toggleRect.y + (toggleRect.height - fs) * 0.5f, fs, Color{245, 232, 205, 240});
 
         const Color editCol = g_editMode ? Color{80, 220, 120, 255} : gold;
         DrawRectangleRounded(editRect, 0.5f, 8, withA(Color{16, 18, 25, 180}, 180));
         DrawRectangleRoundedLinesEx(editRect, 0.5f, 8, std::max(1.0f, 1.5f * baseScale), withA(editCol, 210));
-        drawLabel(g_editMode ? "GUARDAR" : "AJUSTAR HUD", editRect.x + editRect.width * 0.5f,
+        drawLabel(g_editMode ? hs.save : hs.edit, editRect.x + editRect.width * 0.5f,
                   editRect.y + (editRect.height - fs) * 0.5f, fs, g_editMode ? Color{100, 255, 150, 255} : Color{245, 232, 205, 240});
     }
 
@@ -1057,23 +1086,23 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     // Build the list of circular action buttons on stack (zero heap alloc per frame)
     ActionBtn buttons[10] = {
         // Square: Light Attack / Punch / Ranged shot
-        {ELEM_ATTACK, atkX, atkY, atkR, baseScale * g_hud.attackScale, PAD_SQUARE, "[ ]", "ATACAR", nullptr, Color{255, 146, 48, 255}, Icon::Claw, false},
+        {ELEM_ATTACK, atkX, atkY, atkR, baseScale * g_hud.attackScale, PAD_SQUARE, "[ ]", hs.attack, nullptr, Color{255, 146, 48, 255}, Icon::Claw, false},
         // Circle: Grab / Pick up / Throw / Climb
-        {ELEM_GRAB, grbX, grbY, grbR, baseScale * g_hud.grabScale, PAD_CIRCLE, "(O)", "AGARRAR", nullptr, Color{65, 222, 118, 255}, Icon::Grab, false},
+        {ELEM_GRAB, grbX, grbY, grbR, baseScale * g_hud.grabScale, PAD_CIRCLE, "(O)", hs.grab, nullptr, Color{65, 222, 118, 255}, Icon::Grab, false},
         // Triangle: Heavy Attack / Meteor Smash / Back in menus
-        {ELEM_HEAVY, hvyX, hvyY, hvyR, baseScale * g_hud.heavyScale, PAD_TRIANGLE, "(/\\)", "FUERTE", nullptr, Color{245, 68, 56, 255}, Icon::Smash, false},
+        {ELEM_HEAVY, hvyX, hvyY, hvyR, baseScale * g_hud.heavyScale, PAD_TRIANGLE, "(/\\)", hs.heavy, nullptr, Color{245, 68, 56, 255}, Icon::Smash, false},
         // Cross: Jump / Fly / Confirm in menus
-        {ELEM_JUMP, jmpX, jmpY, jmpR, baseScale * g_hud.jumpScale, PAD_CROSS, "(X)", "SALTAR", nullptr, Color{72, 168, 255, 255}, Icon::Jump, false},
+        {ELEM_JUMP, jmpX, jmpY, jmpR, baseScale * g_hud.jumpScale, PAD_CROSS, "(X)", hs.jump, nullptr, Color{72, 168, 255, 255}, Icon::Jump, false},
 
         // Super Abilities
-        {ELEM_ULTI1, ulti1X, ulti1Y, ulti1R, baseScale * g_hud.ulti1Scale, uint16_t(PAD_SQUARE | PAD_CROSS), "[ ]+X", "ULTI 1", nullptr, Color{255, 212, 58, 255}, Icon::Star, true},
-        {ELEM_ULTI2, ulti2X, ulti2Y, ulti2R, baseScale * g_hud.ulti2Scale, uint16_t(PAD_TRIANGLE | PAD_CIRCLE), "/\\+O", "ULTI 2", nullptr, Color{202, 102, 255, 255}, Icon::Roar, true},
+        {ELEM_ULTI1, ulti1X, ulti1Y, ulti1R, baseScale * g_hud.ulti1Scale, uint16_t(PAD_SQUARE | PAD_CROSS), "[ ]+X", hs.ulti1, nullptr, Color{255, 212, 58, 255}, Icon::Star, true},
+        {ELEM_ULTI2, ulti2X, ulti2Y, ulti2R, baseScale * g_hud.ulti2Scale, uint16_t(PAD_TRIANGLE | PAD_CIRCLE), "/\\+O", hs.ulti2, nullptr, Color{202, 102, 255, 255}, Icon::Roar, true},
 
         // Shoulders
-        {ELEM_LOCK, lockX, lockY, lockR, baseScale * g_hud.lockScale, lockMask, lockToggle ? "R1" : "L1+R1", "FIJAR", nullptr, Color{255, 108, 68, 255}, Icon::Target, false},
-        {ELEM_SHIELD, shieldX, shieldY, shieldR, baseScale * g_hud.shieldScale, blockMask, lockToggle ? "L1" : "R2", "ESCUDO", nullptr, Color{84, 218, 248, 255}, Icon::Shield, false},
-        {ELEM_DODGEL, dodgeLX, dodgeLY, dodgeLR, baseScale * g_hud.dodgeLScale, dodgeLMask, lockToggle ? "L2" : "L1", "ESQ I", nullptr, Color{218, 214, 208, 255}, Icon::DodgeL, false},
-        {ELEM_DODGER, dodgeRX, dodgeRY, dodgeRR, baseScale * g_hud.dodgeRScale, dodgeRMask, lockToggle ? "R2" : "R1", "ESQ D", nullptr, Color{218, 214, 208, 255}, Icon::DodgeR, false},
+        {ELEM_LOCK, lockX, lockY, lockR, baseScale * g_hud.lockScale, lockMask, lockToggle ? "R1" : "L1+R1", hs.lock, nullptr, Color{255, 108, 68, 255}, Icon::Target, false},
+        {ELEM_SHIELD, shieldX, shieldY, shieldR, baseScale * g_hud.shieldScale, blockMask, lockToggle ? "L1" : "R2", hs.shield, nullptr, Color{84, 218, 248, 255}, Icon::Shield, false},
+        {ELEM_DODGEL, dodgeLX, dodgeLY, dodgeLR, baseScale * g_hud.dodgeLScale, dodgeLMask, lockToggle ? "L2" : "L1", hs.dodgeL, nullptr, Color{218, 214, 208, 255}, Icon::DodgeL, false},
+        {ELEM_DODGER, dodgeRX, dodgeRY, dodgeRR, baseScale * g_hud.dodgeRScale, dodgeRMask, lockToggle ? "R2" : "R1", hs.dodgeR, nullptr, Color{218, 214, 208, 255}, Icon::DodgeR, false},
     };
 
     // ---------------- HUD EDIT MODE LOGIC & CONTROLS ----------------
@@ -1691,7 +1720,7 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         DrawRing(Vector2{knobX, knobY}, kr * 0.52f, kr * 0.56f, 0, 360, 18, withA(Color{255, 210, 165, 95}, 95));
         DrawRing(Vector2{knobX, knobY}, kr - 3.0f * baseScale, kr, 0, 360, 24, withA(Color{255, 198, 130, 225}, 225));
         const int fs = std::max(10, static_cast<int>(12 * baseScale));
-        drawLabel("MOVER", stickCx, stickCy + stickR + 5.0f * baseScale, fs, withA(gold, 235));
+        drawLabel(hs.move, stickCx, stickCy + stickR + 5.0f * baseScale, fs, withA(gold, 235));
     }
 
     // Draw all circular action buttons with their individual scales (single GetTime() call per frame)
@@ -1704,9 +1733,9 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     }
 
     // ---------------- Taunt + Pause
-    drawPill(tauntRc, "BURLA", "SELECT", Icon::Taunt, Color{255, 120, 200, 255}, tauntPr,
+    drawPill(tauntRc, hs.taunt, "SELECT", Icon::Taunt, Color{255, 120, 200, 255}, tauntPr,
              baseScale * g_hud.tauntScale, g_selectedElement == ELEM_TAUNT);
-    drawPill(pauseRc, "PAUSA", "START", Icon::Pause, Color{230, 57, 46, 255}, pausePr,
+    drawPill(pauseRc, hs.pause, "START", Icon::Pause, Color{230, 57, 46, 255}, pausePr,
              baseScale * g_hud.pauseScale, g_selectedElement == ELEM_PAUSE);
 
     if (g_editMode)

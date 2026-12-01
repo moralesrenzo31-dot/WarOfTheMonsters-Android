@@ -7,7 +7,7 @@
 **Recompilación estática nativa (AOT) de *War of the Monsters* (PS2) para Android `arm64-v8a`, con renderizado OpenGL ES acelerado, cinemáticas MPEG-2 nativas, soporte NTSC-U y PAL, y HUD táctil 100% personalizable.**
 
 [![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(ARM64)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-E84435?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.1.0-E84435?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest)
 [![Architecture](https://img.shields.io/badge/ABI-arm64--v8a%20%2B%20NEON-E5A93C?style=for-the-badge)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android)
 
 [**Descargar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#-capturas-en-android) • [Características](#-características-principales) • [Instalación](#-instalación-rápida) • [Compilar desde cero](#-compilar-desde-el-código-fuente)

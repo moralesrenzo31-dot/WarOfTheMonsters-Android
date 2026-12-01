@@ -45,6 +45,7 @@ import java.util.zip.ZipInputStream;
 public class LauncherActivity extends Activity {
 
     private static final int REQ_PICK_ISO = 1001;
+    private static final int REQ_EXPORT_LOG = 1002;
     private static final String PREFS_NAME = "wotm_launcher_prefs";
     private static final String KEY_ISO_PATH = "iso_path";
     private static final String KEY_ISO_NAME = "iso_name";
@@ -52,11 +53,16 @@ public class LauncherActivity extends Activity {
     private static final String KEY_DISC_ID = "disc_id";
 
     // Configurable Settings keys
-    private static final String KEY_RES = "pref_res";                     // "448", "540", "720", "1080"
+    private static final String KEY_LANG = "pref_lang";                   // "es", "en", "pt"
+    private static final String KEY_RES = "pref_res";                     // "360", "448", "540", "720", "1080"
     private static final String KEY_HZ = "pref_hz";                       // "60", "30"
-    private static final String KEY_INTERP = "pref_interp";               // "1", "0"
+    private static final String KEY_INTERP = "pref_interp";               // "0", "1"
     private static final String KEY_GSTRUNC = "pref_gstrunc";             // "0", "1"
     private static final String KEY_TEXFILTER = "pref_texfilter";         // "0", "1", "4", "8"
+    private static final String KEY_SHADOWS = "pref_shadows";             // "1", "0"
+    private static final String KEY_SHOW_FPS = "pref_show_fps";           // "0", "1"
+    private static final String KEY_CAMERA = "pref_camera";               // "1", "0"
+    private static final String KEY_SKIP_LAUNCHER = "pref_skip_launcher"; // "0", "1"
     private static final String KEY_LOCKTOGGLE = "pref_locktoggle";       // "1", "0"
     private static final String KEY_HUD_SHOW = "pref_hud_show";           // "1", "0"
     private static final String KEY_HUD_SCALE = "pref_hud_scale";         // "0.85", "1.0", "1.2"
@@ -102,8 +108,21 @@ public class LauncherActivity extends Activity {
 
         ensureBundledRuntimeAssets();
         migratePerformanceDefaults();
+        if ("1".equals(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_SKIP_LAUNCHER, "0"))
+                && !getIntent().getBooleanExtra("from_game", false)
+                && isConfiguredAndValid()) {
+            launchNativeGame();
+            return;
+        }
         buildUI();
         refreshState();
+    }
+
+    private String tr(String es, String en, String pt) {
+        String lang = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_LANG, "es");
+        if ("en".equals(lang)) return en;
+        if ("pt".equals(lang)) return pt;
+        return es;
     }
 
     private void migratePerformanceDefaults() {
@@ -545,32 +564,54 @@ public class LauncherActivity extends Activity {
         header.setLetterSpacing(0.12f);
         card.addView(header);
 
+        // Section: Idioma y General
+        addSectionHeader(card, tr("IDIOMA E INICIO", "LANGUAGE & STARTUP", "IDIOMA E INÍCIO"));
+        addSegmentedOption(card, tr("Idioma (Launcher y HUD)", "Language (Launcher & HUD)", "Idioma (Launcher e HUD)"), KEY_LANG, "es",
+                new String[]{"Español", "English", "Português-BR"},
+                new String[]{"es", "en", "pt"});
+
+        addSegmentedOption(card, tr("Saltar Launcher al Iniciar", "Skip Launcher on Startup", "Pular Launcher ao Iniciar"), KEY_SKIP_LAUNCHER, "0",
+                new String[]{tr("Desactivado", "Off", "Desativado"), tr("Activado (Directo al Juego)", "On (Launch Directly)", "Ativado (Direto ao Jogo)")},
+                new String[]{"0", "1"});
+
         // Section: Rendimiento y Gráficos
-        addSectionHeader(card, "GRÁFICOS Y RENDIMIENTO");
-        addSegmentedOption(card, "Resolución de Renderizado", KEY_RES, "540",
-                new String[]{"360p (Baja)", "448p (PS2)", "540p (Equilibrio)", "720p (HD)", "1080p (FHD)"},
+        addSectionHeader(card, tr("GRÁFICOS Y RENDIMIENTO", "GRAPHICS & PERFORMANCE", "GRÁFICOS E DESEMPENHO"));
+        addSegmentedOption(card, tr("Resolución de Renderizado", "Render Resolution", "Resolução de Renderização"), KEY_RES, "540",
+                new String[]{"360p", "448p (PS2)", "540p", "720p (HD)", "1080p (FHD)"},
                 new String[]{"360", "448", "540", "720", "1080"});
 
-        addSegmentedOption(card, "Tasa de Fotogramas", KEY_HZ, "60",
-                new String[]{"60 FPS (Fluido)", "30 FPS (Frío / Batería)"},
+        addSegmentedOption(card, tr("Tasa de Fotogramas", "Frame Rate", "Taxa de Quadros"), KEY_HZ, "60",
+                new String[]{tr("60 FPS (Fluido)", "60 FPS (Smooth)", "60 FPS (Fluido)"), tr("30 FPS (Frío / Batería)", "30 FPS (Cool / Battery)", "30 FPS (Frio / Bateria)")},
                 new String[]{"60", "30"});
 
-        addSegmentedOption(card, "Interpolación de Fotogramas", KEY_INTERP, "0",
-                new String[]{"Desactivada (Sin Lag)", "Activada (Suavizado)"},
+        addSegmentedOption(card, tr("Contador de FPS en Pantalla", "On-Screen FPS Counter", "Contador de FPS na Tela"), KEY_SHOW_FPS, "0",
+                new String[]{tr("Oculto", "Hidden", "Oculto"), tr("Visible (FPS)", "Visible (FPS)", "Visível (FPS)")},
                 new String[]{"0", "1"});
 
-        addSegmentedOption(card, "Truncado de Vértices GS", KEY_GSTRUNC, "0",
-                new String[]{"Optimizado (Recomendado)", "Rígido (PS2 Exacto)"},
+        addSegmentedOption(card, tr("Sombras Dinámicas (CPU)", "Dynamic Shadows (CPU)", "Sombras Dinâmicas (CPU)"), KEY_SHADOWS, "1",
+                new String[]{tr("Rápidas 64p (Recomendado)", "Fast 64p (Recommended)", "Rápidas 64p (Recomendado)"), tr("Desactivadas (Máx FPS)", "Off (Max FPS)", "Desativadas (Máx FPS)")},
+                new String[]{"1", "0"});
+
+        addSegmentedOption(card, tr("Interpolación de Fotogramas", "Frame Interpolation", "Interpolação de Quadros"), KEY_INTERP, "0",
+                new String[]{tr("Desactivada (Sin Lag)", "Off (Low Latency)", "Desativada (Sem Lag)"), tr("Activada (Suavizado)", "On (Smooth)", "Ativada (Suave)")},
                 new String[]{"0", "1"});
 
-        addSegmentedOption(card, "Filtro y Nitidez de Texturas", KEY_TEXFILTER, "0",
-                new String[]{"Bilinear (Rápido)", "Trilinear", "Aniso 4x", "Aniso 8x"},
+        addSegmentedOption(card, tr("Truncado de Vértices GS", "GS Vertex Truncation", "Truncamento de Vértices GS"), KEY_GSTRUNC, "0",
+                new String[]{tr("Optimizado (Recomendado)", "Optimized (Recommended)", "Otimizado (Recomendado)"), tr("Rígido (PS2 Exacto)", "Strict (PS2 Exact)", "Rígido (PS2 Exato)")},
+                new String[]{"0", "1"});
+
+        addSegmentedOption(card, tr("Filtro y Nitidez de Texturas", "Texture Filtering", "Filtro de Texturas"), KEY_TEXFILTER, "0",
+                new String[]{"Bilinear", "Trilinear", "Aniso 4x", "Aniso 8x"},
                 new String[]{"0", "1", "4", "8"});
 
         // Section: Controles y HUD Táctil
-        addSectionHeader(card, "CONTROLES Y HUD TÁCTIL");
-        addSegmentedOption(card, "Modo de Fijar Objetivo (Lock-On)", KEY_LOCKTOGGLE, "1",
-                new String[]{"Moderno (Toque R1 / L1 Escudo)", "Clásico (Mantener L1+R1)"},
+        addSectionHeader(card, tr("CÁMARA, CONTROLES Y HUD", "CAMERA, CONTROLS & HUD", "CÂMERA, CONTROLES E HUD"));
+        addSegmentedOption(card, tr("Modo de Cámara en Combate", "Combat Camera Mode", "Modo de Câmera em Combate"), KEY_CAMERA, "1",
+                new String[]{tr("Moderna (Suave + Edificios)", "Modern (Smooth + Buildings)", "Moderna (Suave + Prédios)"), tr("Clásica PS2", "Classic PS2", "Clássica PS2")},
+                new String[]{"1", "0"});
+
+        addSegmentedOption(card, tr("Modo de Fijar Objetivo (Lock-On)", "Target Lock-On Mode", "Modo de Travar Alvo (Lock-On)"), KEY_LOCKTOGGLE, "1",
+                new String[]{tr("Moderno (Toque R1 / L1 Escudo)", "Modern (Tap R1 / L1 Block)", "Moderno (Toque R1 / L1 Defesa)"), tr("Clásico (Mantener L1+R1)", "Classic (Hold L1+R1)", "Clássico (Segurar L1+R1)")},
                 new String[]{"1", "0"});
 
         addSegmentedOption(card, "HUD Táctil en Pantalla", KEY_HUD_SHOW, "1",
@@ -615,13 +656,34 @@ public class LauncherActivity extends Activity {
         resetBtn.setBackground(roundedBox(Color.parseColor("#3B2420"), Color.parseColor("#D4A359"), 1, 10));
         resetBtn.setOnClickListener(v -> {
             SharedPreferences.Editor ed = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit();
-            ed.remove(KEY_RES).remove(KEY_HZ).remove(KEY_INTERP).remove(KEY_GSTRUNC).remove(KEY_TEXFILTER)
+            ed.remove(KEY_LANG).remove(KEY_RES).remove(KEY_HZ).remove(KEY_INTERP).remove(KEY_GSTRUNC).remove(KEY_TEXFILTER)
+              .remove(KEY_SHADOWS).remove(KEY_SHOW_FPS).remove(KEY_CAMERA).remove(KEY_SKIP_LAUNCHER)
               .remove(KEY_LOCKTOGGLE).remove(KEY_HUD_SHOW).remove(KEY_HUD_SCALE).remove(KEY_HUD_OPACITY)
               .remove(KEY_FMV).remove(KEY_ANNOUNCER).remove(KEY_ENEMYBARS).apply();
-            Toast.makeText(this, "Ajustes restablecidos a los valores recomendados.", Toast.LENGTH_SHORT).show();
-            refreshState();
+            Toast.makeText(this, tr("Ajustes restablecidos.", "Settings reset to defaults.", "Ajustes redefinidos."), Toast.LENGTH_SHORT).show();
+            recreate();
         });
         actionsRow.addView(resetBtn);
+
+        TextView exportLogBtn = new TextView(this);
+        exportLogBtn.setText(tr("EXPORTAR LOGS (.LOG)", "EXPORT LOGS (.LOG)", "EXPORTAR LOGS (.LOG)"));
+        exportLogBtn.setTextColor(Color.WHITE);
+        exportLogBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        exportLogBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        exportLogBtn.setGravity(Gravity.CENTER);
+        exportLogBtn.setPadding(dp(16), dp(10), dp(16), dp(10));
+        exportLogBtn.setBackground(roundedBox(Color.parseColor("#24323B"), Color.parseColor("#6BB8E8"), 1, 10));
+        exportLogBtn.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("text/plain");
+            intent.putExtra(Intent.EXTRA_TITLE, "wotm_android_log.txt");
+            startActivityForResult(intent, REQ_EXPORT_LOG);
+        });
+        LinearLayout.LayoutParams logLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        logLp.leftMargin = dp(10);
+        actionsRow.addView(exportLogBtn, logLp);
 
         card.addView(actionsRow);
 
@@ -684,6 +746,10 @@ public class LauncherActivity extends Activity {
 
             btn.setOnClickListener(v -> {
                 prefs.edit().putString(prefKey, val).apply();
+                if (KEY_LANG.equals(prefKey)) {
+                    recreate();
+                    return;
+                }
                 for (int j = 0; j < values.length; ++j) {
                     boolean isSel = values[j].equals(val);
                     TextView b = btnList.get(j);
@@ -849,7 +915,55 @@ public class LauncherActivity extends Activity {
                 }
                 importAndVerifyIso(uri);
             }
+        } else if (requestCode == REQ_EXPORT_LOG && resultCode == RESULT_OK && data != null) {
+            Uri uri = data.getData();
+            if (uri != null) {
+                exportLogsToUri(uri);
+            }
         }
+    }
+
+    private void exportLogsToUri(Uri uri) {
+        new Thread(() -> {
+            try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+                if (os == null) throw new Exception("Cannot open output stream");
+                StringBuilder sb = new StringBuilder();
+                SharedPreferences p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                sb.append("=== War of the Monsters Native Android v1.1.0 Diagnostic Log ===\n");
+                sb.append("Device: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL)
+                  .append(" (").append(android.os.Build.HARDWARE).append(")\n");
+                sb.append("Android: ").append(android.os.Build.VERSION.RELEASE)
+                  .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
+                sb.append("Settings: res=").append(p.getString(KEY_RES, "540"))
+                  .append(" hz=").append(p.getString(KEY_HZ, "60"))
+                  .append(" shadows=").append(p.getString(KEY_SHADOWS, "1"))
+                  .append(" interp=").append(p.getString(KEY_INTERP, "0"))
+                  .append(" camera=").append(p.getString(KEY_CAMERA, "1"))
+                  .append(" texFilter=").append(p.getString(KEY_TEXFILTER, "0"))
+                  .append(" lang=").append(p.getString(KEY_LANG, "es")).append("\n\n");
+                sb.append("=== logcat (last 600 lines) ===\n");
+                try {
+                    Process proc = Runtime.getRuntime().exec(new String[]{"logcat", "-d", "-t", "600", "-v", "time"});
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(
+                            new java.io.InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            sb.append(line).append('\n');
+                        }
+                    }
+                    proc.waitFor();
+                } catch (Exception le) {
+                    sb.append("logcat error: ").append(le.getMessage()).append('\n');
+                }
+                os.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+                os.flush();
+                runOnUiThread(() -> Toast.makeText(this,
+                        tr("Log exportado correctamente.", "Log exported successfully.", "Log exportado com sucesso."),
+                        Toast.LENGTH_SHORT).show());
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Export error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 
     private String queryDisplayName(Uri uri) {
@@ -1316,11 +1430,15 @@ public class LauncherActivity extends Activity {
             Os.setenv("PS2X_SCENE", "1", true);
 
             // Read user settings or defaults
+            String lang = prefs.getString(KEY_LANG, "es");
             String res = prefs.getString(KEY_RES, "540");
             String hz = prefs.getString(KEY_HZ, "60");
             String interp = prefs.getString(KEY_INTERP, "0");
             String gsTrunc = prefs.getString(KEY_GSTRUNC, "0");
             String texFilter = prefs.getString(KEY_TEXFILTER, "0");
+            String shadows = prefs.getString(KEY_SHADOWS, "1");
+            String showFps = prefs.getString(KEY_SHOW_FPS, "0");
+            String camera = prefs.getString(KEY_CAMERA, "1");
             String lockToggle = prefs.getString(KEY_LOCKTOGGLE, "1");
             String fmv = prefs.getString(KEY_FMV, "1");
             String hudShow = prefs.getString(KEY_HUD_SHOW, "1");
@@ -1342,15 +1460,21 @@ public class LauncherActivity extends Activity {
             }
 
             // Rendimiento y gráficos
+            Os.setenv("WOTM_LANG", lang, true);
             Os.setenv("WOTM_RES", res, true);
             Os.setenv("WOTM_HZ", hz, true);
             Os.setenv("WOTM_INTERP", interp, true);
             Os.setenv("WOTM_GSTRUNC", gsTrunc, true);
             Os.setenv("WOTM_TEXFILTER", texFilter, true);
+            Os.setenv("WOTM_SHOW_FPS", showFps, true);
+            try { Os.unsetenv("WOTM_NOSHADOW"); } catch (Exception ignored) { }
+            if ("0".equals(shadows)) {
+                Os.setenv("WOTM_NOSHADOW", "1", true);
+            }
 
-            // Controles
+            // Controles y cámara
             Os.setenv("WOTM_LOCKTOGGLE", lockToggle, true);
-            Os.setenv("WOTM_CAMERA", "0", true); // Cámara clásica PS2 (1 stick en móvil; evita órbita que exige stick derecho)
+            Os.setenv("WOTM_CAMERA", camera, true);
             Os.setenv("WOTM_HUD_SHOW", hudShow, true);
             Os.setenv("WOTM_HUD_SCALE", hudScale, true);
             Os.setenv("WOTM_HUD_OPACITY", hudOpacity, true);

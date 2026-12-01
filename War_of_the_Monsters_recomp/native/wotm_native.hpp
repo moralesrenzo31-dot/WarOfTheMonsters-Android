@@ -1997,7 +1997,12 @@ public:
                     }
             });
         }
+#if defined(__ANDROID__)
+        // 1 pass of 3x3 box blur on 64x64 (8x less CPU work in 4-monster Free-for-all, identical soft bilinear look)
+        for (int pass = 0; pass < 1; ++pass) {
+#else
         for (int pass = 0; pass < 2; ++pass) {   // caixa 3x3 duas vezes; a borda fica em 0 (CLAMP nao estende sombra)
+#endif
             std::vector<float> &o = shadowTmp_;
             o.assign(cov.size(), 0.f);
             for (int y = 1; y < N - 1; ++y)
@@ -4412,7 +4417,11 @@ private:
     uint64_t shadowTick_ = 0;
     std::vector<float> shadowCov_, shadowTmp_;    // cobertura e borrao da silhueta (reusados)
     std::vector<uint32_t> shadowPx_;
+#if defined(__ANDROID__)
+    static constexpr int kShadowRes = 64;
+#else
     static constexpr int kShadowRes = 128;
+#endif
     uint32_t resSig_ = 0;   // assinatura dos recursos em fileStatus ja carregados (loadResources)
     GameCamera cam_;   // camera do ultimo collect/blend (eixos para os sprites)
     bool eyeOk_ = false;
