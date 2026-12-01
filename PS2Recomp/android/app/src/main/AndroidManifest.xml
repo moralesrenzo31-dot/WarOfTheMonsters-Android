@@ -15,6 +15,7 @@
         <!-- Custom Native Port Launcher Activity (Choose ISO -> Launch Game) -->
         <activity
             android:name=".LauncherActivity"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:screenOrientation="landscape"
             android:theme="@style/WotmFullscreenTheme"
@@ -25,9 +26,10 @@
             </intent-filter>
         </activity>
 
-        <!-- Native Game Engine Activity (Raylib + Static Recompiled SCUS_971.97) -->
+        <!-- Native Game Engine Activity (Raylib + Static Recompiled SCUS_971.97) in dedicated :game process for clean restarts -->
         <activity
             android:name=".GameActivity"
+            android:process=":game"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:screenOrientation="landscape"
             android:theme="@style/WotmFullscreenTheme"

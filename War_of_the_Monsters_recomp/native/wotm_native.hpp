@@ -1925,6 +1925,16 @@ public:
     // extensao e posicao de cada no dentro do que a silhueta (~2 unidades por texel) nao mostra. O hier de cada vista reavalia a pose,
     // e os membros andam algumas decimas de unidade de uma vista para outra no mesmo quadro: a chave exata quase nunca batia.
     bool shadowNear(const ShadowCacheEntry &e, const ShadowBlocker &b, const float R[3]) const {
+#if defined(__ANDROID__)
+        // Staggered 30 Hz silhouette updates per monster on Android (half the CPU rasterization & glTexSubImage2D sync stalls;
+        // projection still tracks live 60 FPS b.origin smoothly every frame).
+        if (e.redraw != ~0ull && e.redraw <= redrawId && (redrawId - e.redraw) == 1 &&
+            ((redrawId + uint64_t(b.index < 0 ? 0 : b.index)) & 1u) != 0u &&
+            e.index == b.index && e.nodes.size() == b.casters.size() &&
+            std::fabs(e.extent - b.extent) <= 0.08f * b.extent) {
+            return true;
+        }
+#endif
         if (e.redraw != redrawId || e.index != b.index || e.nodes.size() != b.casters.size()) return false;
         if (std::fabs(e.extent - b.extent) > 0.02f * b.extent) return false;
         for (int c = 0; c < 3; ++c)

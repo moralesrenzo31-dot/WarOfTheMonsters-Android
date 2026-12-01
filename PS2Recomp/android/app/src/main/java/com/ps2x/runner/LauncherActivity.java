@@ -106,15 +106,34 @@ public class LauncherActivity extends Activity {
         );
         hideSystemUI();
 
+        if (savedInstanceState != null) {
+            activeTab = savedInstanceState.getInt("active_tab", TAB_HOME);
+        }
+
         ensureBundledRuntimeAssets();
         migratePerformanceDefaults();
-        if ("1".equals(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_SKIP_LAUNCHER, "0"))
-                && !getIntent().getBooleanExtra("from_game", false)
+        buildUI();
+        refreshState();
+
+        boolean fromGame = getIntent() != null && getIntent().getBooleanExtra("from_game", false);
+        if (savedInstanceState == null && !fromGame
+                && "1".equals(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_SKIP_LAUNCHER, "0"))
                 && isConfiguredAndValid()) {
             launchNativeGame();
-            return;
         }
-        buildUI();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("active_tab", activeTab);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        hideSystemUI();
         refreshState();
     }
 
@@ -271,7 +290,7 @@ public class LauncherActivity extends Activity {
         navLp.bottomMargin = dp(14);
 
         navHomeBtn = new TextView(this);
-        navHomeBtn.setText("HOME");
+        navHomeBtn.setText(tr("INICIO", "HOME", "INÍCIO"));
         navHomeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         navHomeBtn.setTypeface(Typeface.DEFAULT_BOLD);
         navHomeBtn.setGravity(Gravity.CENTER);
@@ -281,7 +300,7 @@ public class LauncherActivity extends Activity {
         });
 
         navSettingsBtn = new TextView(this);
-        navSettingsBtn.setText("AJUSTES");
+        navSettingsBtn.setText(tr("AJUSTES", "SETTINGS", "AJUSTES"));
         navSettingsBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         navSettingsBtn.setTypeface(Typeface.DEFAULT_BOLD);
         navSettingsBtn.setGravity(Gravity.CENTER);
@@ -291,7 +310,7 @@ public class LauncherActivity extends Activity {
         });
 
         navAboutBtn = new TextView(this);
-        navAboutBtn.setText("INFO");
+        navAboutBtn.setText(tr("INFO", "ABOUT", "SOBRE"));
         navAboutBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         navAboutBtn.setTypeface(Typeface.DEFAULT_BOLD);
         navAboutBtn.setGravity(Gravity.CENTER);
@@ -345,7 +364,7 @@ public class LauncherActivity extends Activity {
         );
 
         TextView header = new TextView(this);
-        header.setText("CONFIGURACIÓN INICIAL");
+        header.setText(tr("CONFIGURACIÓN INICIAL", "INITIAL SETUP", "CONFIGURAÇÃO INICIAL"));
         header.setTextColor(Color.parseColor("#E5A93C"));
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         header.setTypeface(Typeface.DEFAULT_BOLD);
@@ -353,7 +372,7 @@ public class LauncherActivity extends Activity {
         card.addView(header);
 
         TextView title = new TextView(this);
-        title.setText("Selecciona tu ISO del juego");
+        title.setText(tr("Selecciona tu ISO del juego", "Select your Game ISO", "Selecione a ISO do jogo"));
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -365,7 +384,10 @@ public class LauncherActivity extends Activity {
         card.addView(title, titleLp);
 
         setupStatusText = new TextView(this);
-        setupStatusText.setText("Selecciona la imagen de disco de War of the Monsters (.iso, .zip, .bin o .cso).");
+        setupStatusText.setText(tr(
+                "Selecciona la imagen de disco de War of the Monsters (.iso, .zip, .bin o .cso).",
+                "Select your War of the Monsters PS2 USA disc image (.iso, .zip, .bin, or .cso).",
+                "Selecione sua imagem de disco de War of the Monsters (.iso, .zip, .bin ou .cso)."));
         setupStatusText.setTextColor(Color.parseColor("#CFC3BD"));
         setupStatusText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
@@ -387,7 +409,7 @@ public class LauncherActivity extends Activity {
         card.addView(setupProgressBar, progLp);
 
         chooseIsoBtn = new TextView(this);
-        chooseIsoBtn.setText("ELEGIR ISO DEL JUEGO");
+        chooseIsoBtn.setText(tr("ELEGIR ISO DEL JUEGO", "CHOOSE GAME ISO", "ESCOLHER ISO DO JOGO"));
         chooseIsoBtn.setTextColor(Color.WHITE);
         chooseIsoBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         chooseIsoBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -453,7 +475,7 @@ public class LauncherActivity extends Activity {
         launchBtn.setOnClickListener(v -> launchNativeGame());
 
         TextView launchBig = new TextView(this);
-        launchBig.setText("JUGAR");
+        launchBig.setText(tr("JUGAR", "PLAY", "JOGAR"));
         launchBig.setTextColor(Color.WHITE);
         launchBig.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
         launchBig.setTypeface(Typeface.SERIF, Typeface.BOLD);
@@ -462,7 +484,7 @@ public class LauncherActivity extends Activity {
         launchBtn.addView(launchBig);
 
         TextView launchSmall = new TextView(this);
-        launchSmall.setText("INICIAR JUEGO NATIVO");
+        launchSmall.setText(tr("INICIAR JUEGO NATIVO", "LAUNCH NATIVE PORT", "INICIAR PORT NATIVO"));
         launchSmall.setTextColor(Color.parseColor("#FFE4DF"));
         launchSmall.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         launchSmall.setTypeface(Typeface.DEFAULT_BOLD);
@@ -498,7 +520,7 @@ public class LauncherActivity extends Activity {
         LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
 
         TextView paramHead = new TextView(this);
-        paramHead.setText("IMAGEN ISO SELECCIONADA");
+        paramHead.setText(tr("IMAGEN ISO SELECCIONADA", "SELECTED DISC ISO", "IMAGEM ISO SELECIONADA"));
         paramHead.setTextColor(Color.parseColor("#D4A359"));
         paramHead.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         paramHead.setTypeface(Typeface.DEFAULT_BOLD);
@@ -515,7 +537,7 @@ public class LauncherActivity extends Activity {
         paramCard.addView(paramTextCol, colLp);
 
         TextView changeBtn = new TextView(this);
-        changeBtn.setText("CAMBIAR ISO");
+        changeBtn.setText(tr("CAMBIAR ISO", "CHANGE ISO", "TROCAR ISO"));
         changeBtn.setTextColor(Color.WHITE);
         changeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         changeBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -557,7 +579,7 @@ public class LauncherActivity extends Activity {
         ));
 
         TextView header = new TextView(this);
-        header.setText("AJUSTES Y PERSONALIZACIÓN");
+        header.setText(tr("AJUSTES Y PERSONALIZACIÓN", "SETTINGS & CUSTOMIZATION", "AJUSTES E PERSONALIZAÇÃO"));
         header.setTextColor(Color.parseColor("#E5A93C"));
         header.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         header.setTypeface(Typeface.DEFAULT_BOLD);
@@ -570,7 +592,7 @@ public class LauncherActivity extends Activity {
                 new String[]{"Español", "English", "Português-BR"},
                 new String[]{"es", "en", "pt"});
 
-        addSegmentedOption(card, tr("Saltar Launcher al Iniciar", "Skip Launcher on Startup", "Pular Launcher ao Iniciar"), KEY_SKIP_LAUNCHER, "0",
+        addSegmentedOption(card, tr("Saltar Launcher (vuelve con botón LAUNCHER arriba)", "Skip Launcher (return via top LAUNCHER button)", "Pular Launcher (volte pelo botão LAUNCHER no topo)"), KEY_SKIP_LAUNCHER, "0",
                 new String[]{tr("Desactivado", "Off", "Desativado"), tr("Activado (Directo al Juego)", "On (Launch Directly)", "Ativado (Direto ao Jogo)")},
                 new String[]{"0", "1"});
 
@@ -589,7 +611,7 @@ public class LauncherActivity extends Activity {
                 new String[]{"0", "1"});
 
         addSegmentedOption(card, tr("Sombras Dinámicas (CPU)", "Dynamic Shadows (CPU)", "Sombras Dinâmicas (CPU)"), KEY_SHADOWS, "1",
-                new String[]{tr("Rápidas 64p (Recomendado)", "Fast 64p (Recommended)", "Rápidas 64p (Recomendado)"), tr("Desactivadas (Máx FPS)", "Off (Max FPS)", "Desativadas (Máx FPS)")},
+                new String[]{tr("Rápidas 64p / 30Hz (Recom.)", "Fast 64p / 30Hz (Recom.)", "Rápidas 64p / 30Hz (Recom.)"), tr("Desactivadas (Máx FPS)", "Off (Max FPS)", "Desativadas (Máx FPS)")},
                 new String[]{"1", "0"});
 
         addSegmentedOption(card, tr("Interpolación de Fotogramas", "Frame Interpolation", "Interpolação de Quadros"), KEY_INTERP, "0",
@@ -606,48 +628,48 @@ public class LauncherActivity extends Activity {
 
         // Section: Controles y HUD Táctil
         addSectionHeader(card, tr("CÁMARA, CONTROLES Y HUD", "CAMERA, CONTROLS & HUD", "CÂMERA, CONTROLES E HUD"));
-        addSegmentedOption(card, tr("Modo de Cámara en Combate", "Combat Camera Mode", "Modo de Câmera em Combate"), KEY_CAMERA, "1",
-                new String[]{tr("Moderna (Suave + Edificios)", "Modern (Smooth + Buildings)", "Moderna (Suave + Prédios)"), tr("Clásica PS2", "Classic PS2", "Clássica PS2")},
+        addSegmentedOption(card, tr("Cámara de Combate (Auto-Enfoque + Edificios + Giro Táctil)", "Combat Camera (Auto-Frame + Buildings + Touch Drag)", "Câmera de Combate (Auto-Foco + Prédios + Giro Tátil)"), KEY_CAMERA, "1",
+                new String[]{tr("Inteligente (Recomendada)", "Smart Auto (Recommended)", "Inteligente (Recomendada)"), tr("Clásica PS2", "Classic PS2", "Clássica PS2")},
                 new String[]{"1", "0"});
 
         addSegmentedOption(card, tr("Modo de Fijar Objetivo (Lock-On)", "Target Lock-On Mode", "Modo de Travar Alvo (Lock-On)"), KEY_LOCKTOGGLE, "1",
                 new String[]{tr("Moderno (Toque R1 / L1 Escudo)", "Modern (Tap R1 / L1 Block)", "Moderno (Toque R1 / L1 Defesa)"), tr("Clásico (Mantener L1+R1)", "Classic (Hold L1+R1)", "Clássico (Segurar L1+R1)")},
                 new String[]{"1", "0"});
 
-        addSegmentedOption(card, "HUD Táctil en Pantalla", KEY_HUD_SHOW, "1",
-                new String[]{"Mostrar Controles", "Ocultar (Para Mando BT)"},
+        addSegmentedOption(card, tr("HUD Táctil en Pantalla", "On-Screen Touch HUD", "HUD Tátil na Tela"), KEY_HUD_SHOW, "1",
+                new String[]{tr("Mostrar Controles", "Show Controls", "Mostrar Controles"), tr("Ocultar (Para Mando BT)", "Hide (For Gamepad)", "Ocultar (Para Controle)")},
                 new String[]{"1", "0"});
 
-        addSegmentedOption(card, "Tamaño de Botones Táctiles", KEY_HUD_SCALE, "1.0",
-                new String[]{"85% (Pequeño)", "100% (Normal)", "120% (Grande)"},
+        addSegmentedOption(card, tr("Tamaño de Botones Táctiles", "Touch Button Size", "Tamanho dos Botões Táteis"), KEY_HUD_SCALE, "1.0",
+                new String[]{tr("85% (Pequeño)", "85% (Small)", "85% (Pequeno)"), tr("100% (Normal)", "100% (Normal)", "100% (Normal)"), tr("120% (Grande)", "120% (Large)", "120% (Grande)")},
                 new String[]{"0.85", "1.0", "1.2"});
 
-        addSegmentedOption(card, "Opacidad de Botones Táctiles", KEY_HUD_OPACITY, "0.85",
-                new String[]{"40% (Sutil)", "70% (Medio)", "85% (Normal)", "100% (Sólido)"},
+        addSegmentedOption(card, tr("Opacidad de Botones Táctiles", "Touch Button Opacity", "Opacidade dos Botões Táteis"), KEY_HUD_OPACITY, "0.85",
+                new String[]{tr("40% (Sutil)", "40% (Subtle)", "40% (Sutil)"), tr("70% (Medio)", "70% (Medium)", "70% (Médio)"), tr("85% (Normal)", "85% (Normal)", "85% (Normal)"), tr("100% (Sólido)", "100% (Solid)", "100% (Sólido)")},
                 new String[]{"0.40", "0.70", "0.85", "1.00"});
 
         // Section: Cinemáticas y Audio
-        addSectionHeader(card, "CINEMÁTICAS Y AUDIO");
-        addSegmentedOption(card, "Cinemáticas de Historia (.PSS FMV)", KEY_FMV, "1",
-                new String[]{"Reproducir Todas", "Omitir Automáticamente"},
+        addSectionHeader(card, tr("CINEMÁTICAS Y AUDIO", "CINEMATICS & AUDIO", "CINEMÁTICAS E ÁUDIO"));
+        addSegmentedOption(card, tr("Cinemáticas de Historia (.PSS FMV)", "Story Cutscenes (.PSS FMV)", "Cinemáticas de História (.PSS FMV)"), KEY_FMV, "1",
+                new String[]{tr("Reproducir Todas", "Play All", "Reproduzir Todas"), tr("Omitir Automáticamente", "Skip Automatically", "Pular Automaticamente")},
                 new String[]{"1", "0"});
 
-        addSegmentedOption(card, "Narrador de Combate", KEY_ANNOUNCER, "2",
-                new String[]{"Con Rugidos de Monstruo", "Voz Clásica", "Silencio"},
+        addSegmentedOption(card, tr("Narrador de Combate", "Battle Announcer", "Narrador de Combate"), KEY_ANNOUNCER, "2",
+                new String[]{tr("Con Rugidos de Monstruo", "Monster Roars", "Rugidos de Monstro"), tr("Voz Clásica", "Classic Voice", "Voz Clássica"), tr("Silencio", "Mute", "Silêncio")},
                 new String[]{"2", "1", "0"});
 
-        addSegmentedOption(card, "Barras de Vida Enemigas", KEY_ENEMYBARS, "1",
-                new String[]{"Siempre Visibles", "Solo al Fijar"},
+        addSegmentedOption(card, tr("Barras de Vida Enemigas", "Enemy Health Bars", "Barras de Vida Inimigas"), KEY_ENEMYBARS, "1",
+                new String[]{tr("Siempre Visibles", "Always Visible", "Sempre Visíveis"), tr("Solo al Fijar", "Lock-On Only", "Apenas ao Travar")},
                 new String[]{"1", "0"});
 
         // Section: Mantenimiento
-        addSectionHeader(card, "ACCIONES RÁPIDAS");
+        addSectionHeader(card, tr("ACCIONES RÁPIDAS", "QUICK ACTIONS", "AÇÕES RÁPIDAS"));
         LinearLayout actionsRow = new LinearLayout(this);
         actionsRow.setOrientation(LinearLayout.HORIZONTAL);
         actionsRow.setPadding(0, dp(6), 0, dp(6));
 
         TextView resetBtn = new TextView(this);
-        resetBtn.setText("RESTABLECER AJUSTES");
+        resetBtn.setText(tr("RESTABLECER AJUSTES", "RESET SETTINGS", "REDEFINIR AJUSTES"));
         resetBtn.setTextColor(Color.WHITE);
         resetBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         resetBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -788,7 +810,7 @@ public class LauncherActivity extends Activity {
         );
 
         TextView h = new TextView(this);
-        h.setText("ACERCA DEL PORT NATIVO");
+        h.setText(tr("ACERCA DEL PORT NATIVO", "ABOUT THIS NATIVE PORT", "SOBRE O PORT NATIVO"));
         h.setTextColor(Color.parseColor("#E5A93C"));
         h.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         h.setTypeface(Typeface.DEFAULT_BOLD);
@@ -796,7 +818,7 @@ public class LauncherActivity extends Activity {
         card.addView(h);
 
         TextView t = new TextView(this);
-        t.setText("War of the Monsters — Port Nativo Recompilado");
+        t.setText(tr("War of the Monsters — Port Nativo v1.1.0", "War of the Monsters — Native Port v1.1.0", "War of the Monsters — Port Nativo v1.1.0"));
         t.setTextColor(Color.WHITE);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         t.setTypeface(Typeface.DEFAULT_BOLD);
@@ -808,13 +830,22 @@ public class LauncherActivity extends Activity {
         card.addView(t, tLp);
 
         TextView body = new TextView(this);
-        body.setText(
+        body.setText(tr(
                 "• Arquitectura AOT: Recompilación estática nativa de SCUS_971.97 a C++20 para ARM64-v8a.\n" +
-                "• Renderizador y Audio: OpenGL ES acelerado + síntesis nativa 989snd a 60 FPS fluidos.\n" +
+                "• Cámara Inteligente: Auto-enfoque en combate (cuerpo a cuerpo y distancia), evasión de edificios y giro táctil arrastrando en pantalla.\n" +
+                "• Rendimiento Optimizado: Sombras CPU 16× más ligeras (64p/30Hz) y modo 30/60 FPS.\n" +
                 "• Cinemáticas Completas: Decodificador MPEG-2 integrado (.PSS) para historia y autocine.\n" +
-                "• HUD Táctil Modificable: Botones personalizables con modo de edición en tiempo real (arrastrar, escalar y ajustar opacidad).\n" +
-                "• Soporte Mandos: Compatible con controles Bluetooth/USB y pantalla completa sin bordes."
-        );
+                "• HUD Personalizable y Mandos: Edita controles en vivo, vuelve al Launcher en 2 toques arriba o juega con mando Bluetooth/USB.",
+                "• AOT Architecture: Static native recompilation of SCUS_971.97 to C++20 for ARM64-v8a.\n" +
+                "• Smart Combat Camera: Auto-frames melee & ranged fights, avoids building occlusion, releases when disengaging, plus touch-drag rotation.\n" +
+                "• Optimized Performance: 16× lighter CPU shadows (64p/30Hz), optional FPS counter, and 30/60 FPS modes.\n" +
+                "• Full Cinematics: Built-in MPEG-2 (.PSS) decoder for story cutscenes and Drive-In attract screens.\n" +
+                "• Custom Touch HUD & Gamepads: Drag/resize controls live, return anytime via top LAUNCHER button, or use Bluetooth/USB controllers.",
+                "• Arquitetura AOT: Recompilação estática nativa de SCUS_971.97 em C++20 para ARM64-v8a.\n" +
+                "• Câmera Inteligente: Auto-enquadramento em combate (corpo a corpo e distância), desvio de prédios e giro tátil arrastando na tela.\n" +
+                "• Desempenho Otimizado: Sombras CPU 16× mais leves (64p/30Hz), contador de FPS e modos 30/60 FPS.\n" +
+                "• Cinemáticas Completas: Decodificador MPEG-2 (.PSS) integrado para história e Drive-In.\n" +
+                "• HUD Customizável e Controles: Ajuste botões ao vivo, volte ao Launcher pelo topo ou jogue com controle Bluetooth/USB."));
         body.setTextColor(Color.parseColor("#D6CBC5"));
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
@@ -877,7 +908,7 @@ public class LauncherActivity extends Activity {
             long isoSize = prefs.getLong(KEY_ISO_SIZE, 0L);
             String discId = prefs.getString(KEY_DISC_ID, "SCUS_971.97");
             double mb = isoSize / (1024.0 * 1024.0);
-            isoInfoText.setText(String.format(Locale.US, "%s (%.0f MB) • %s Listo", isoName, mb, discId));
+            isoInfoText.setText(String.format(Locale.US, "%s (%.0f MB) • %s %s", isoName, mb, discId, tr("Listo", "Ready", "Pronto")));
 
             setupCardView.setVisibility(View.GONE);
             launchScreenView.setVisibility(View.VISIBLE);
@@ -1417,17 +1448,19 @@ public class LauncherActivity extends Activity {
         File assetsDir = new File(getFilesDir(), "assets");
         String dataDir = getFilesDir().getAbsolutePath();
 
+        Bundle envBundle = new Bundle();
         try {
-            Os.setenv("PS2X_BOOT_ELF", elfFile.getAbsolutePath(), true);
-            Os.setenv("PS2X_CD_IMAGE", isoPath, true);
-            Os.setenv("WOTM_ISO", isoPath, true);
-            Os.setenv("WOTM_ASSET_DIR", assetsDir.getAbsolutePath(), true);
-            Os.setenv("HOME", dataDir, true);
-            Os.setenv("XDG_DATA_HOME", dataDir, true);
-            Os.setenv("PS2X_NO_VU1", "1", true);
-            Os.setenv("PS2X_NO_VIF1", "1", true);
-            Os.setenv("PS2X_NO_GS", "1", true);
-            Os.setenv("PS2X_SCENE", "1", true);
+            // Core paths & native scene flags
+            envBundle.putString("PS2X_BOOT_ELF", elfFile.getAbsolutePath());
+            envBundle.putString("PS2X_CD_IMAGE", isoPath);
+            envBundle.putString("WOTM_ISO", isoPath);
+            envBundle.putString("WOTM_ASSET_DIR", assetsDir.getAbsolutePath());
+            envBundle.putString("HOME", dataDir);
+            envBundle.putString("XDG_DATA_HOME", dataDir);
+            envBundle.putString("PS2X_NO_VU1", "1");
+            envBundle.putString("PS2X_NO_VIF1", "1");
+            envBundle.putString("PS2X_NO_GS", "1");
+            envBundle.putString("PS2X_SCENE", "1");
 
             // Read user settings or defaults
             String lang = prefs.getString(KEY_LANG, "es");
@@ -1448,41 +1481,49 @@ public class LauncherActivity extends Activity {
             String enemyBars = prefs.getString(KEY_ENEMYBARS, "1");
 
             // Cinemáticas .PSS con decodificador nativo o salto
-            try { Os.unsetenv("PS2X_SKIP_MOVIES"); } catch (Exception ignored) { }
-            try { Os.unsetenv("PS2X_SKIP_CMOVIE"); } catch (Exception ignored) { }
             if ("1".equals(fmv)) {
-                Os.setenv("PS2X_FMV", "1", true);
-                Os.setenv("WOTM_SKIPINTRO", "0", true);
+                envBundle.putString("PS2X_FMV", "1");
+                envBundle.putString("WOTM_SKIPINTRO", "0");
+                envBundle.putString("PS2X_SKIP_MOVIES", null);
+                envBundle.putString("PS2X_SKIP_CMOVIE", null);
             } else {
-                Os.setenv("PS2X_SKIP_MOVIES", "1", true);
-                Os.setenv("PS2X_SKIP_CMOVIE", "1", true);
-                Os.setenv("WOTM_SKIPINTRO", "1", true);
+                envBundle.putString("PS2X_SKIP_MOVIES", "1");
+                envBundle.putString("PS2X_SKIP_CMOVIE", "1");
+                envBundle.putString("WOTM_SKIPINTRO", "1");
+                envBundle.putString("PS2X_FMV", null);
             }
 
             // Rendimiento y gráficos
-            Os.setenv("WOTM_LANG", lang, true);
-            Os.setenv("WOTM_RES", res, true);
-            Os.setenv("WOTM_HZ", hz, true);
-            Os.setenv("WOTM_INTERP", interp, true);
-            Os.setenv("WOTM_GSTRUNC", gsTrunc, true);
-            Os.setenv("WOTM_TEXFILTER", texFilter, true);
-            Os.setenv("WOTM_SHOW_FPS", showFps, true);
-            try { Os.unsetenv("WOTM_NOSHADOW"); } catch (Exception ignored) { }
-            if ("0".equals(shadows)) {
-                Os.setenv("WOTM_NOSHADOW", "1", true);
-            }
+            envBundle.putString("WOTM_LANG", lang);
+            envBundle.putString("WOTM_RES", res);
+            envBundle.putString("WOTM_HZ", hz);
+            envBundle.putString("WOTM_INTERP", interp);
+            envBundle.putString("WOTM_GSTRUNC", gsTrunc);
+            envBundle.putString("WOTM_TEXFILTER", texFilter);
+            envBundle.putString("WOTM_SHOW_FPS", showFps);
+            envBundle.putString("WOTM_NOSHADOW", "0".equals(shadows) ? "1" : null);
 
             // Controles y cámara
-            Os.setenv("WOTM_LOCKTOGGLE", lockToggle, true);
-            Os.setenv("WOTM_CAMERA", camera, true);
-            Os.setenv("WOTM_HUD_SHOW", hudShow, true);
-            Os.setenv("WOTM_HUD_SCALE", hudScale, true);
-            Os.setenv("WOTM_HUD_OPACITY", hudOpacity, true);
+            envBundle.putString("WOTM_LOCKTOGGLE", lockToggle);
+            envBundle.putString("WOTM_CAMERA", camera);
+            envBundle.putString("WOTM_HUD_SHOW", hudShow);
+            envBundle.putString("WOTM_HUD_SCALE", hudScale);
+            envBundle.putString("WOTM_HUD_OPACITY", hudOpacity);
 
             // Gameplay & Audio
-            Os.setenv("WOTM_ANNOUNCER", announcer, true);
-            Os.setenv("WOTM_ENEMYBARS", enemyBars, true);
-            Os.setenv("WOTM_NATSEL", "0", true); // Pantalla auténtica original de selección de monstruos PS2
+            envBundle.putString("WOTM_ANNOUNCER", announcer);
+            envBundle.putString("WOTM_ENEMYBARS", enemyBars);
+            envBundle.putString("WOTM_NATSEL", "0"); // Pantalla auténtica original de selección de monstruos PS2
+
+            // Also mirror locally in case same-process fallback is ever used
+            for (String key : envBundle.keySet()) {
+                String val = envBundle.getString(key);
+                if (val == null) {
+                    try { Os.unsetenv(key); } catch (Exception ignored) { }
+                } else {
+                    Os.setenv(key, val, true);
+                }
+            }
         } catch (Exception e) {
             Toast.makeText(this, "Env error: " + e.getMessage(), Toast.LENGTH_LONG).show();
             return;
@@ -1490,6 +1531,7 @@ public class LauncherActivity extends Activity {
 
         Intent gameIntent = new Intent(this, GameActivity.class);
         gameIntent.putExtra("target_hz", "30".equals(prefs.getString(KEY_HZ, "60")) ? 30 : 60);
+        gameIntent.putExtra("wotm_env", envBundle);
         startActivity(gameIntent);
     }
 }

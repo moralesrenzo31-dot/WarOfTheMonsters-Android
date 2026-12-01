@@ -2,6 +2,7 @@
 #include "raylib.h"
 #include "runtime/ps2_pad.h"
 #include <GLES2/gl2.h>
+#include <jni.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -180,11 +181,51 @@ namespace
     constexpr uint16_t PAD_R2 = 0x0200u;
     constexpr uint16_t PAD_L2 = 0x0100u;
 
+    // JNI bridge to GameActivity.returnToLauncher() so players can always return to Launcher/Settings (even with Skip Launcher enabled)
+    std::mutex g_jniMutex;
+    JavaVM *g_androidJvm = nullptr;
+    jobject g_gameActivityRef = nullptr;
+
+    void requestReturnToLauncher()
+    {
+        JavaVM *jvm = nullptr;
+        jobject act = nullptr;
+        {
+            std::lock_guard<std::mutex> lk(g_jniMutex);
+            jvm = g_androidJvm;
+            act = g_gameActivityRef;
+        }
+        if (!jvm || !act)
+            return;
+        JNIEnv *env = nullptr;
+        bool attached = false;
+        if (jvm->GetEnv(reinterpret_cast<void **>(&env), JNI_VERSION_1_6) != JNI_OK)
+        {
+            if (jvm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env)
+                return;
+            attached = true;
+        }
+        jclass cls = env->GetObjectClass(act);
+        if (cls)
+        {
+            jmethodID mid = env->GetMethodID(cls, "returnToLauncher", "()V");
+            if (mid)
+                env->CallVoidMethod(act, mid);
+            env->DeleteLocalRef(cls);
+        }
+        if (env->ExceptionCheck())
+            env->ExceptionClear();
+        if (attached)
+            jvm->DetachCurrentThread();
+    }
+
     // Touch state & per-button 35 ms tap latch protected by g_touchLatchMutex so render thread
     // writes and EE / host menu reads are completely race-free.
     // g_touchStatePacked: bits [0..15] = active-low held buttons, [16..23] = lx, [24..31] = ly
+    // g_touchRightStickPacked: bits [0..7] = rx, [8..15] = ry (0x80 = center)
     std::mutex g_touchLatchMutex;
     uint32_t g_touchStatePacked = 0x8080FFFFu;
+    uint16_t g_touchRightStickPacked = 0x8080u;
     uint16_t g_touchPendingTapMask = 0u;
     std::chrono::steady_clock::time_point g_touchTapUntil[16] = {};
     uint16_t g_prevTouchActiveMask = 0u;
@@ -192,6 +233,8 @@ namespace
     bool g_prevToggleDown = false;
     bool g_editMode = false;
     bool g_prevEditToggleDown = false;
+    bool g_prevLauncherDown = false;
+    double g_launcherConfirmUntil = 0.0;
     float g_launcherBaseScale = 1.0f;
 
     enum TouchOwnerKind
@@ -203,6 +246,7 @@ namespace
         OWN_BTN,
         OWN_TAUNT,
         OWN_PAUSE,
+        OWN_CAMERA,
     };
     struct TouchOwner
     {
@@ -292,8 +336,63 @@ namespace
     static Vector2 g_dragStartTouch{0.0f, 0.0f};
     static bool g_hudLoaded = false;
 
+    inline int hudLangCode()
+    {
+        static const int lang = [] {
+            const char *e = std::getenv("WOTM_LANG");
+            if (!e) return 0;
+            if (e[0] == 'e' || e[0] == 'E') return 1;
+            if (e[0] == 'p' || e[0] == 'P') return 2;
+            return 0;
+        }();
+        return lang;
+    }
+
     inline const char *elemName(int id)
     {
+        const int lang = hudLangCode();
+        if (lang == 1)
+        {
+            switch (id)
+            {
+            case ELEM_STICK: return "ANALOG STICK";
+            case ELEM_DPAD: return "D-PAD";
+            case ELEM_ATTACK: return "ATTACK [ ] (SQUARE)";
+            case ELEM_GRAB: return "GRAB (O) (CIRCLE)";
+            case ELEM_HEAVY: return "HEAVY (/\\) (TRIANGLE)";
+            case ELEM_JUMP: return "JUMP (X) (CROSS)";
+            case ELEM_ULTI1: return "ULTI 1: SPECIAL ([ ]+X)";
+            case ELEM_ULTI2: return "ULTI 2: ROAR (/\\+O)";
+            case ELEM_LOCK: return "LOCK-ON (R1)";
+            case ELEM_SHIELD: return "BLOCK (L1)";
+            case ELEM_DODGEL: return "DODGE LEFT (L2)";
+            case ELEM_DODGER: return "DODGE RIGHT (R2)";
+            case ELEM_TAUNT: return "TAUNT (SELECT)";
+            case ELEM_PAUSE: return "PAUSE (START)";
+            default: return "CONTROL";
+            }
+        }
+        if (lang == 2)
+        {
+            switch (id)
+            {
+            case ELEM_STICK: return "ANALOGICO";
+            case ELEM_DPAD: return "DIRECIONAL D-PAD";
+            case ELEM_ATTACK: return "ATACAR [ ] (QUADRADO)";
+            case ELEM_GRAB: return "AGARRAR (O) (CIRCULO)";
+            case ELEM_HEAVY: return "FORTE (/\\) (TRIANGULO)";
+            case ELEM_JUMP: return "PULAR (X) (CRUZ)";
+            case ELEM_ULTI1: return "ULTI 1: ESPECIAL ([ ]+X)";
+            case ELEM_ULTI2: return "ULTI 2: RUGIDO (/\\+O)";
+            case ELEM_LOCK: return "TRAVAR ALVO (R1)";
+            case ELEM_SHIELD: return "DEFESA (L1)";
+            case ELEM_DODGEL: return "ESQUIVA ESQ (L2)";
+            case ELEM_DODGER: return "ESQUIVA DIR (R2)";
+            case ELEM_TAUNT: return "PROVOCAR (SELECT)";
+            case ELEM_PAUSE: return "PAUSA (START)";
+            default: return "ELEMENTO";
+            }
+        }
         switch (id)
         {
         case ELEM_STICK: return "STICK ANALOGICO";
@@ -565,29 +664,33 @@ namespace
 
     struct HudStrings
     {
-        const char *hide, *show, *edit, *save, *move;
+        const char *hide, *show, *edit, *save, *launcher, *exitConfirm, *move;
         const char *attack, *grab, *heavy, *jump, *ulti1, *ulti2;
         const char *lock, *shield, *dodgeL, *dodgeR, *taunt, *pause;
+        const char *resetElem, *sizeMinusFmt, *sizePlus, *opacFmt, *editingFmt, *editHint;
     };
 
     const HudStrings &hudStrings()
     {
-        static const HudStrings kEs = {"OCULTAR", "CONTROLES", "AJUSTAR HUD", "GUARDAR", "MOVER",
-                                       "ATACAR",  "AGARRAR",   "FUERTE",      "SALTAR",  "ULTI 1", "ULTI 2",
-                                       "FIJAR",   "ESCUDO",    "ESQ I",       "ESQ D",   "BURLA",  "PAUSA"};
-        static const HudStrings kEn = {"HIDE",    "CONTROLS",  "EDIT HUD",    "SAVE",    "MOVE",
-                                       "ATTACK",  "GRAB",      "HEAVY",       "JUMP",    "ULTI 1", "ULTI 2",
-                                       "LOCK",    "BLOCK",     "DODGE L",     "DODGE R", "TAUNT",  "PAUSE"};
-        static const HudStrings kPt = {"OCULTAR", "CONTROLES", "AJUSTAR HUD", "SALVAR",  "MOVER",
-                                       "ATACAR",  "AGARRAR",   "FORTE",       "PULAR",   "ULTI 1", "ULTI 2",
-                                       "TRAVAR",  "DEFESA",    "ESQ E",       "ESQ D",   "PROVOC", "PAUSA"};
-        static const int lang = [] {
-            const char *e = std::getenv("WOTM_LANG");
-            if (!e) return 0;
-            if (e[0] == 'e' || e[0] == 'E') return 1;
-            if (e[0] == 'p' || e[0] == 'P') return 2;
-            return 0;
-        }();
+        static const HudStrings kEs = {"OCULTAR", "CONTROLES", "AJUSTAR HUD", "GUARDAR", "LAUNCHER", "SALIR?", "MOVER",
+                                       "ATACAR",  "AGARRAR",   "FUERTE",      "SALTAR",  "ULTI 1",   "ULTI 2",
+                                       "FIJAR",   "ESCUDO",    "ESQ I",       "ESQ D",   "BURLA",    "PAUSA",
+                                       "RESET ELEM", "- TAM (%.0f%%)", "+ TAM", "OPAC: %.0f%%",
+                                       "EDITANDO: %s | TAMANO: %.0f%% (Toca otro para cambiar)",
+                                       "Toca un boton para seleccionarlo, usa [+ TAM] / [- TAM] para escalarlo o arrastralo."};
+        static const HudStrings kEn = {"HIDE",    "CONTROLS",  "EDIT HUD",    "SAVE",    "LAUNCHER", "EXIT?",  "MOVE",
+                                       "ATTACK",  "GRAB",      "HEAVY",       "JUMP",    "ULTI 1",   "ULTI 2",
+                                       "LOCK",    "BLOCK",     "DODGE L",     "DODGE R", "TAUNT",    "PAUSE",
+                                       "RESET BTN", "- SIZE (%.0f%%)", "+ SIZE", "OPAC: %.0f%%",
+                                       "EDITING: %s | SIZE: %.0f%% (Tap another to switch)",
+                                       "Tap any button to select it, use [+ SIZE] / [- SIZE] to resize, or drag to move."};
+        static const HudStrings kPt = {"OCULTAR", "CONTROLES", "AJUSTAR HUD", "SALVAR",  "LAUNCHER", "SAIR?",  "MOVER",
+                                       "ATACAR",  "AGARRAR",   "FORTE",       "PULAR",   "ULTI 1",   "ULTI 2",
+                                       "TRAVAR",  "DEFESA",    "ESQ E",       "ESQ D",   "PROVOC",   "PAUSA",
+                                       "RESETAR", "- TAM (%.0f%%)", "+ TAM", "OPAC: %.0f%%",
+                                       "EDITANDO: %s | TAMANHO: %.0f%% (Toque outro para trocar)",
+                                       "Toque um botao para selecionar, use [+ TAM] / [- TAM] para escalar ou arraste."};
+        const int lang = hudLangCode();
         return lang == 1 ? kEn : (lang == 2 ? kPt : kEs);
     }
 
@@ -839,6 +942,22 @@ uint32_t ps2AndroidPeekTouchState()
     return (g_touchStatePacked & 0xFFFF0000u) | touchLow;
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_ps2x_runner_GameActivity_nativeRegisterActivity(JNIEnv *env, jobject thiz)
+{
+    if (!env || !thiz)
+        return;
+    JavaVM *jvm = nullptr;
+    if (env->GetJavaVM(&jvm) != JNI_OK || !jvm)
+        return;
+    jobject globalRef = env->NewGlobalRef(thiz);
+    std::lock_guard<std::mutex> lk(g_jniMutex);
+    if (g_gameActivityRef)
+        env->DeleteGlobalRef(g_gameActivityRef);
+    g_androidJvm = jvm;
+    g_gameActivityRef = globalRef;
+}
+
 void ps2AndroidApplyTouchPad(uint16_t &btns, uint8_t *data)
 {
     const uint32_t packed = ps2AndroidPeekTouchState();
@@ -859,6 +978,18 @@ void ps2AndroidApplyTouchPad(uint16_t &btns, uint8_t *data)
         data[6] = lx;
     if (std::abs(int(ly) - 0x80) > std::abs(int(data[7]) - 0x80))
         data[7] = ly;
+
+    uint16_t rstick = 0x8080u;
+    {
+        std::lock_guard<std::mutex> lock(g_touchLatchMutex);
+        rstick = g_touchRightStickPacked;
+    }
+    const uint8_t rx = static_cast<uint8_t>(rstick & 0xFFu);
+    const uint8_t ry = static_cast<uint8_t>((rstick >> 8) & 0xFFu);
+    if (std::abs(int(rx) - 0x80) > std::abs(int(data[4]) - 0x80))
+        data[4] = rx;
+    if (std::abs(int(ry) - 0x80) > std::abs(int(data[5]) - 0x80))
+        data[5] = ry;
 }
 
 // Merge touch state into the PS2 pad report for port 0 (when port 0 owns the touch/keyboard device).
@@ -880,6 +1011,7 @@ void ps2AndroidClearTouchPad()
     for (auto &t : g_touchTapUntil)
         t = std::chrono::steady_clock::time_point{};
     g_touchStatePacked = 0x8080FFFFu;
+    g_touchRightStickPacked = 0x8080u;
 }
 
 // Main touch overlay function with INDIVIDUAL control scaling, distinct PS2 symbol mapping, and persistent saving
@@ -906,12 +1038,17 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         g_draggedElement = -1;
     }
 
-    // Top control pills
-    const float topBtnW = 116.0f * baseScale;
+    // Top control pills: [LAUNCHER] [OCULTAR] [AJUSTAR HUD]
+    const float topBtnW = 104.0f * baseScale;
     const float topBtnH = 34.0f * baseScale;
-    const Rectangle toggleRect{sw * 0.5f - topBtnW - 6.0f * baseScale, 8.0f * baseScale, topBtnW, topBtnH};
-    const Rectangle editRect{sw * 0.5f + 6.0f * baseScale, 8.0f * baseScale, topBtnW, topBtnH};
+    const float topGap = 6.0f * baseScale;
+    const float topTotalW = topBtnW * 3.0f + topGap * 2.0f;
+    const float topStartX = sw * 0.5f - topTotalW * 0.5f;
+    const Rectangle launcherRect{topStartX, 8.0f * baseScale, topBtnW, topBtnH};
+    const Rectangle toggleRect{topStartX + topBtnW + topGap, 8.0f * baseScale, topBtnW, topBtnH};
+    const Rectangle editRect{topStartX + (topBtnW + topGap) * 2.0f, 8.0f * baseScale, topBtnW, topBtnH};
 
+    bool launcherHit = false;
     bool toggleHit = false;
     bool editHit = false;
     for (int t = 0; t < touchCount; ++t)
@@ -919,7 +1056,20 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         const int tid = GetTouchPointId(t);
         const Vector2 p = GetTouchPosition(t);
         TouchOwner *ow = findTouchOwner(tid);
-        if (CheckCollisionPointRec(p, toggleRect))
+        if (CheckCollisionPointRec(p, launcherRect))
+        {
+            if (!ow)
+            {
+                g_touchOwners.push_back({tid, OWN_TOP_UI, -7, p});
+                launcherHit = true;
+            }
+            else if (ow->kind == OWN_TOP_UI && ow->sub == -7)
+            {
+                ow->lastPos = p;
+                launcherHit = true;
+            }
+        }
+        else if (CheckCollisionPointRec(p, toggleRect))
         {
             if (!ow)
             {
@@ -946,6 +1096,27 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             }
         }
     }
+    const double nowTime = GetTime();
+    if (launcherHit && !g_prevLauncherDown)
+    {
+        if (nowTime <= g_launcherConfirmUntil)
+        {
+            g_launcherConfirmUntil = 0.0;
+            if (g_editMode)
+            {
+                g_editMode = false;
+                saveHudLayout();
+            }
+            requestReturnToLauncher();
+        }
+        else
+        {
+            g_launcherConfirmUntil = nowTime + 2.5;
+        }
+    }
+    g_prevLauncherDown = launcherHit;
+    const bool launcherConfirmActive = (nowTime <= g_launcherConfirmUntil);
+
     if (toggleHit && !g_prevToggleDown)
     {
         g_showTouchOverlay = !g_showTouchOverlay;
@@ -970,13 +1141,22 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     }
     g_prevEditToggleDown = editHit;
 
-    // Draw top pills
+    // Draw top pills (always visible even when touch controls are hidden so user can always return to Launcher/Settings)
     const HudStrings &hs = hudStrings();
     {
         const Color gold{212, 163, 89, 255};
+        const int fs = std::max(9, static_cast<int>(11.5f * baseScale));
+
+        const Color launchBg = launcherConfirmActive ? Color{185, 42, 34, 225} : Color{16, 18, 25, 180};
+        const Color launchBorder = launcherConfirmActive ? Color{255, 120, 80, 255} : Color{225, 130, 75, 220};
+        DrawRectangleRounded(launcherRect, 0.5f, 8, withA(launchBg, launcherConfirmActive ? 230 : 185));
+        DrawRectangleRoundedLinesEx(launcherRect, 0.5f, 8, std::max(1.0f, 1.5f * baseScale), withA(launchBorder, 230));
+        drawLabel(launcherConfirmActive ? hs.exitConfirm : hs.launcher, launcherRect.x + launcherRect.width * 0.5f,
+                  launcherRect.y + (launcherRect.height - fs) * 0.5f, fs,
+                  launcherConfirmActive ? WHITE : Color{255, 215, 175, 245});
+
         DrawRectangleRounded(toggleRect, 0.5f, 8, withA(Color{16, 18, 25, 180}, 180));
         DrawRectangleRoundedLinesEx(toggleRect, 0.5f, 8, std::max(1.0f, 1.5f * baseScale), withA(gold, 200));
-        const int fs = std::max(9, static_cast<int>(12 * baseScale));
         drawLabel(g_showTouchOverlay ? hs.hide : hs.show, toggleRect.x + toggleRect.width * 0.5f,
                   toggleRect.y + (toggleRect.height - fs) * 0.5f, fs, Color{245, 232, 205, 240});
 
@@ -1000,6 +1180,7 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             for (auto &t : g_touchTapUntil)
                 t = std::chrono::steady_clock::time_point{};
             g_touchStatePacked = 0x8080FFFFu;
+            g_touchRightStickPacked = 0x8080u;
         }
         return;
     }
@@ -1073,7 +1254,7 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     // System Buttons (flanking top dock, completely clear of Drive-In bottom prompt bar & edit toolbar)
     const float tauntW = 114.0f * baseScale * g_hud.tauntScale;
     const float tauntH = 34.0f * baseScale * g_hud.tauntScale;
-    const float tauntX = (toggleRect.x - 10.0f * baseScale - tauntW) + g_hud.tauntDx;
+    const float tauntX = (launcherRect.x - 10.0f * baseScale - tauntW) + g_hud.tauntDx;
     const float tauntY = 8.0f * baseScale + g_hud.tauntDy;
     const Rectangle tauntRc{tauntX, tauntY, tauntW, tauntH};
 
@@ -1233,26 +1414,25 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             drawLabel(txt, rc.x + rc.width * 0.5f, rc.y + (rc.height - efs) * 0.5f, efs, WHITE);
         };
 
-        drawToolBtn(resetRc, "RESET ELEM", Color{235, 80, 70, 255}, hitReset);
+        drawToolBtn(resetRc, hs.resetElem, Color{235, 80, 70, 255}, hitReset);
         char szBuf[32];
-        std::snprintf(szBuf, sizeof(szBuf), "- TAM (%.0f%%)", *elemScalePtr(g_selectedElement) * 100.0f);
+        std::snprintf(szBuf, sizeof(szBuf), hs.sizeMinusFmt, *elemScalePtr(g_selectedElement) * 100.0f);
         drawToolBtn(scaleMinusRc, szBuf, Color{212, 163, 89, 255}, hitScaleM);
-        drawToolBtn(scalePlusRc, "+ TAM", Color{212, 163, 89, 255}, hitScaleP);
+        drawToolBtn(scalePlusRc, hs.sizePlus, Color{212, 163, 89, 255}, hitScaleP);
         char opBuf[32];
-        std::snprintf(opBuf, sizeof(opBuf), "OPAC: %.0f%%", g_hud.opacity * 100.0f);
+        std::snprintf(opBuf, sizeof(opBuf), hs.opacFmt, g_hud.opacity * 100.0f);
         drawToolBtn(opacRc, opBuf, Color{100, 200, 255, 255}, hitOpac);
 
         // Selected element banner below toolbar
-        char selBanner[128];
-        std::snprintf(selBanner, sizeof(selBanner), "EDITANDO SOLO: %s | TAMANO: %.0f%% (Toca otro para cambiar)",
+        char selBanner[144];
+        std::snprintf(selBanner, sizeof(selBanner), hs.editingFmt,
                       elemName(g_selectedElement), *elemScalePtr(g_selectedElement) * 100.0f);
         const int sfs = std::max(10, static_cast<int>(14 * baseScale));
         drawLabel(selBanner, sw * 0.5f, tbY + bh + 10.0f * baseScale, sfs, Color{100, 255, 160, 255});
 
         // Instructions
-        const char *inst = "Toca un boton para seleccionarlo, usa [+ TAM] / [- TAM] para escalar solo ese boton o arrastralo.";
         const int ifs = std::max(9, static_cast<int>(12 * baseScale));
-        drawLabel(inst, sw * 0.5f, sh - 28.0f * baseScale, ifs, Color{255, 225, 120, 250});
+        drawLabel(hs.editHint, sw * 0.5f, sh - 28.0f * baseScale, ifs, Color{255, 225, 120, 250});
 
         // Bounding targets for selection & dragging
         const float pad = 6.0f * baseScale;
@@ -1299,7 +1479,7 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                 if (findTouchOwner(tid) != nullptr)
                     continue;
                 const Vector2 p = GetTouchPosition(t);
-                if (CheckCollisionPointRec(p, toggleRect) || CheckCollisionPointRec(p, editRect) ||
+                if (CheckCollisionPointRec(p, launcherRect) || CheckCollisionPointRec(p, toggleRect) || CheckCollisionPointRec(p, editRect) ||
                     CheckCollisionPointRec(p, resetRc) || CheckCollisionPointRec(p, scaleMinusRc) ||
                     CheckCollisionPointRec(p, scalePlusRc) || CheckCollisionPointRec(p, opacRc))
                 {
@@ -1370,7 +1550,10 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     uint16_t activeMask = 0u;
     float knobX = stickCx, knobY = stickCy;
     uint8_t lxByte = 0x80u, lyByte = 0x80u;
+    uint8_t rxByte = 0x80u, ryByte = 0x80u;
     bool stickActive = false;
+    bool cameraDragActive = false;
+    float camDragDx = 0.0f, camDragDy = 0.0f;
     bool tauntPr = false;
     bool pausePr = false;
 
@@ -1427,13 +1610,15 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                 continue;
             }
             const Vector2 p = GetTouchPosition(idx);
-            const float jumpDist = std::hypot(p.x - it->lastPos.x, p.y - it->lastPos.y);
+            const float deltaX = p.x - it->lastPos.x;
+            const float deltaY = p.y - it->lastPos.y;
+            const float jumpDist = std::hypot(deltaX, deltaY);
             it->lastPos = p;
             bool eraseOwner = false;
 
             if (it->kind == OWN_TOP_UI)
             {
-                const Rectangle &topRc = (it->sub == -1) ? toggleRect : editRect;
+                const Rectangle &topRc = (it->sub == -7) ? launcherRect : ((it->sub == -1) ? toggleRect : editRect);
                 const Rectangle padRc{topRc.x - 6.0f * baseScale, topRc.y - 6.0f * baseScale,
                                       topRc.width + 12.0f * baseScale, topRc.height + 12.0f * baseScale};
                 if (!CheckCollisionPointRec(p, padRc))
@@ -1442,6 +1627,15 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                         eraseOwner = true;
                     else
                         it->kind = OWN_NONE, it->sub = -1;
+                }
+            }
+            else if (it->kind == OWN_CAMERA)
+            {
+                cameraDragActive = true;
+                if (jumpDist < 180.0f * baseScale)
+                {
+                    camDragDx += deltaX;
+                    camDragDy += deltaY;
                 }
             }
             else if (it->kind == OWN_STICK)
@@ -1547,7 +1741,7 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             if (findTouchOwner(tid) != nullptr)
                 continue;
             const Vector2 p = GetTouchPosition(t);
-            if (CheckCollisionPointRec(p, toggleRect) || CheckCollisionPointRec(p, editRect))
+            if (CheckCollisionPointRec(p, launcherRect) || CheckCollisionPointRec(p, toggleRect) || CheckCollisionPointRec(p, editRect))
                 continue;
 
             TouchOwnerKind bestKind = OWN_NONE;
@@ -1667,6 +1861,23 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                     break;
                 }
             }
+            else if (!cameraDragActive)
+            {
+                // Touch landed on free open screen space: bind smooth touch-drag camera rotation (right analog stick)
+                g_touchOwners.push_back({tid, OWN_CAMERA, -1, p});
+                cameraDragActive = true;
+            }
+        }
+
+        // Convert smooth screen-drag delta into DualShock 2 right-stick (rx, ry), clearing orbit's 0.20 radial deadzone cleanly
+        const float dragMag = std::hypot(camDragDx, camDragDy);
+        if (cameraDragActive && dragMag > 1.2f * baseScale)
+        {
+            const float norm = std::min(1.0f, 0.26f + (dragMag / std::max(1.0f, 26.0f * baseScale)) * 0.74f);
+            const float rnx = (camDragDx / dragMag) * norm;
+            const float rny = (camDragDy / dragMag) * norm;
+            rxByte = static_cast<uint8_t>(std::clamp(int(128.0f + rnx * 127.0f), 0, 255));
+            ryByte = static_cast<uint8_t>(std::clamp(int(128.0f + rny * 127.0f), 0, 255));
         }
     }
 
@@ -1746,6 +1957,7 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         for (auto &t : g_touchTapUntil)
             t = std::chrono::steady_clock::time_point{};
         g_touchStatePacked = 0x8080FFFFu;
+        g_touchRightStickPacked = 0x8080u;
         return;
     }
 
@@ -1755,11 +1967,14 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         static_cast<uint32_t>(static_cast<uint16_t>(~activeMask)) |
         (static_cast<uint32_t>(lxByte) << 16) |
         (static_cast<uint32_t>(lyByte) << 24);
+    const uint16_t packedRightStick =
+        static_cast<uint16_t>(rxByte) | (static_cast<uint16_t>(ryByte) << 8);
     {
         std::lock_guard<std::mutex> lock(g_touchLatchMutex);
         if (newlyPressed != 0u)
             g_touchPendingTapMask |= newlyPressed;
         g_touchStatePacked = packedState;
+        g_touchRightStickPacked = packedRightStick;
     }
 }
 #endif // __ANDROID__

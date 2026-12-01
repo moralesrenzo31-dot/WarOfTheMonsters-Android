@@ -1,23 +1,48 @@
 package com.ps2x.runner;
 
 import android.app.NativeActivity;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
+import android.system.Os;
 import android.view.Display;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.WindowManager;
 
-// NativeActivity with sticky immersive mode and hardware 60Hz VSync pacing to reduce GPU/display heat on 90/120Hz panels.
+// NativeActivity in dedicated :game process with sticky immersive mode, hardware 60Hz VSync pacing,
+// env transfer from LauncherActivity, and clean return-to-launcher bridge.
 public class GameActivity extends NativeActivity {
 
     private float targetHz = 60.0f;
 
+    private native void nativeRegisterActivity();
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        int hzExtra = getIntent() != null ? getIntent().getIntExtra("target_hz", 60) : 60;
-        targetHz = (hzExtra == 30) ? 30.0f : 60.0f;
+        Intent in = getIntent();
+        if (in != null) {
+            int hzExtra = in.getIntExtra("target_hz", 60);
+            targetHz = (hzExtra == 30) ? 30.0f : 60.0f;
+            Bundle envBundle = in.getBundleExtra("wotm_env");
+            if (envBundle != null) {
+                for (String key : envBundle.keySet()) {
+                    String val = envBundle.getString(key);
+                    try {
+                        if (val == null) {
+                            Os.unsetenv(key);
+                        } else {
+                            Os.setenv(key, val, true);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -47,13 +72,30 @@ public class GameActivity extends NativeActivity {
                         lp.preferredDisplayModeId = best60.getModeId();
                     }
                 }
-            } catch ( Throwable ignored ) {
+            } catch (Throwable ignored) {
             }
         }
         getWindow().setAttributes(lp);
 
         super.onCreate(savedInstanceState);
         hideSystemUI();
+
+        try {
+            nativeRegisterActivity();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    // Invoked from native Touch HUD top "LAUNCHER" button via JNI (always accessible, including with Skip Launcher enabled)
+    public void returnToLauncher() {
+        runOnUiThread(() -> {
+            Intent i = new Intent(GameActivity.this, LauncherActivity.class);
+            i.putExtra("from_game", true);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(i);
+            finish();
+            new Handler(Looper.getMainLooper()).postDelayed(() -> Process.killProcess(Process.myPid()), 150);
+        });
     }
 
     @Override
