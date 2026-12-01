@@ -421,6 +421,24 @@ inline int applyEnv()
             }
     return n;
 }
+#if defined(__ANDROID__)
+// Recarrega ao vivo as opcoes vindas do LauncherActivity (quando o usuario muda ajustes em pausa e retoma o jogo)
+inline void reloadAndroidEnv()
+{
+    static constexpr Key kLauncherKeys[] = {Res, Rate, Interp, TexFilter, Camera, LockToggle, Announcer, EnemyBars};
+    for (Key k : kLauncherKeys)
+    {
+        const char *e = std::getenv(kEnv[k]);
+        int v = kDefault[k];
+        if (e && *e)
+        {
+            if (!parse(k, e, v))
+                v = kDefault[k];
+        }
+        g_val[k].store(v, std::memory_order_relaxed);
+    }
+}
+#endif
 // Ja na inicializacao estatica: quem nao passa pelo load (o replay --vu1cmp, sem os ganchos) fica com o ambiente, como antes
 inline const int g_envAtStart = applyEnv();
 

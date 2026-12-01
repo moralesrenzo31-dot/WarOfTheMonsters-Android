@@ -1,7 +1,10 @@
 package com.ps2x.runner;
 
 import android.app.NativeActivity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -16,10 +19,11 @@ import android.view.View;
 import android.view.WindowManager;
 
 // NativeActivity in dedicated :game process with sticky immersive mode, hardware 60Hz VSync pacing,
-// env transfer from LauncherActivity, and clean return-to-launcher bridge.
+// env transfer from LauncherActivity, live pause/resume without restarting, and clean quit broadcast.
 public class GameActivity extends NativeActivity {
 
     private static final String TAG = "WotmGame";
+    public static final String ACTION_QUIT_GAME = "com.ps2x.runner.ACTION_QUIT_GAME";
 
     static {
         try {
@@ -30,30 +34,45 @@ public class GameActivity extends NativeActivity {
     }
 
     private float targetHz = 60.0f;
+    private SurfaceHolder currentHolder = null;
+    private boolean quitReceiverRegistered = false;
+
+    private final BroadcastReceiver quitReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            exitAppCompletely();
+        }
+    };
 
     private native void nativeRegisterActivity();
+    private native void nativeSetPaused(boolean paused);
+    private native void nativeApplyLiveSettings();
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        Intent in = getIntent();
-        if (in != null) {
-            int hzExtra = in.getIntExtra("target_hz", 60);
-            targetHz = (hzExtra == 30) ? 30.0f : 60.0f;
-            Bundle envBundle = in.getBundleExtra("wotm_env");
-            if (envBundle != null) {
-                for (String key : envBundle.keySet()) {
-                    String val = envBundle.getString(key);
-                    try {
-                        if (val == null) {
-                            Os.unsetenv(key);
-                        } else {
-                            Os.setenv(key, val, true);
-                        }
-                    } catch (Throwable ignored) {
+    private void applyEnvFromIntent(Intent in) {
+        if (in == null) {
+            return;
+        }
+        int hzExtra = in.getIntExtra("target_hz", 60);
+        targetHz = (hzExtra == 30) ? 30.0f : 60.0f;
+        Bundle envBundle = in.getBundleExtra("wotm_env");
+        if (envBundle != null) {
+            for (String key : envBundle.keySet()) {
+                String val = envBundle.getString(key);
+                try {
+                    if (val == null) {
+                        Os.unsetenv(key);
+                    } else {
+                        Os.setenv(key, val, true);
                     }
+                } catch (Throwable ignored) {
                 }
             }
         }
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        applyEnvFromIntent(getIntent());
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -92,29 +111,77 @@ public class GameActivity extends NativeActivity {
         hideSystemUI();
 
         try {
+            IntentFilter filter = new IntentFilter(ACTION_QUIT_GAME);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(quitReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(quitReceiver, filter);
+            }
+            quitReceiverRegistered = true;
+        } catch (Throwable ignored) {
+        }
+
+        try {
             nativeRegisterActivity();
+            nativeSetPaused(false);
         } catch (Throwable t) {
             Log.e(TAG, "nativeRegisterActivity failed", t);
         }
     }
 
-    // Invoked from native Touch HUD top "MENU / SALIR?" button or Back gesture via JNI
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        applyEnvFromIntent(intent);
+        if (currentHolder != null) {
+            applySurfaceFrameRate(currentHolder);
+        }
+        try {
+            nativeApplyLiveSettings();
+            nativeSetPaused(false);
+        } catch (Throwable ignored) {
+        }
+        hideSystemUI();
+    }
+
+    // Invoked from native Touch HUD top "MENU" button or Back gesture via JNI:
+    // pauses simulation & audio cleanly and brings LauncherActivity to front WITHOUT killing the match!
     public void returnToLauncher() {
         runOnUiThread(() -> {
+            try {
+                nativeSetPaused(true);
+            } catch (Throwable ignored) {
+            }
             Intent i = new Intent(GameActivity.this, LauncherActivity.class);
             i.putExtra("from_game", true);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            i.putExtra("game_paused", true);
+            i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(i);
-            finish();
-            new Handler(Looper.getMainLooper()).postDelayed(() -> Process.killProcess(Process.myPid()), 250);
         });
     }
 
     public void exitAppCompletely() {
         runOnUiThread(() -> {
+            try {
+                nativeSetPaused(true);
+            } catch (Throwable ignored) {
+            }
             finishAffinity();
             new Handler(Looper.getMainLooper()).postDelayed(() -> Process.killProcess(Process.myPid()), 150);
         });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (quitReceiverRegistered) {
+            try {
+                unregisterReceiver(quitReceiver);
+            } catch (Throwable ignored) {
+            }
+            quitReceiverRegistered = false;
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -124,12 +191,14 @@ public class GameActivity extends NativeActivity {
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
+        currentHolder = holder;
         super.surfaceCreated(holder);
         applySurfaceFrameRate(holder);
     }
 
     @Override
     public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        currentHolder = holder;
         super.surfaceChanged(holder, format, width, height);
         applySurfaceFrameRate(holder);
     }
@@ -139,7 +208,11 @@ public class GameActivity extends NativeActivity {
             try {
                 Surface surface = holder.getSurface();
                 if (surface != null && surface.isValid()) {
-                    surface.setFrameRate(targetHz, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        surface.setFrameRate(targetHz, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ALWAYS);
+                    } else {
+                        surface.setFrameRate(targetHz, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+                    }
                 }
             } catch (Throwable ignored) {
             }
@@ -147,9 +220,22 @@ public class GameActivity extends NativeActivity {
     }
 
     @Override
+    protected void onPause() {
+        try {
+            nativeSetPaused(true);
+        } catch (Throwable ignored) {
+        }
+        super.onPause();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         hideSystemUI();
+        try {
+            nativeSetPaused(false);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override

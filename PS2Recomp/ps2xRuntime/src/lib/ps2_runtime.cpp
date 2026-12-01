@@ -2607,6 +2607,19 @@ void PS2Runtime::run()
     uint64_t tick = 0;
     while (!isStopRequested() && !gameThreadFinished.load(std::memory_order_acquire))
     {
+#if defined(__ANDROID__)
+        if (ps2AndroidIsPaused())
+        {
+            PollInputEvents();
+            if (WindowShouldClose())
+            {
+                requestStop();
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            continue;
+        }
+#endif
         PS2_IF_AGRESSIVE_LOGS({
             tick++;
             if ((tick % 120) == 0)
@@ -2842,7 +2855,11 @@ void PS2Runtime::run()
                 std::memcpy(&g, ram + 0x6F7E38u, 4);
                 std::memcpy(&movie, ram + 0x6F8650u, 4);
                 const double now = GetTime();
+#if defined(__ANDROID__)
+                const bool paused = wotmPaused() || ps2AndroidIsPaused();
+#else
                 const bool paused = wotmPaused();   // pausa de proposito (F7/F8, wotm_foto.inc) nao conta
+#endif
                 s_pauseWin = s_pauseWin || paused;
                 if (s_lastChange == 0.0 || g != s_lastG || movie != 0 || paused)
                 {

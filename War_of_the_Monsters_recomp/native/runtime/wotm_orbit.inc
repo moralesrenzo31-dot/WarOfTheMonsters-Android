@@ -480,9 +480,23 @@ namespace
                 sy *= wotm::settings::on(wotm::settings::CamInvertY) ? -sens : sens;
                 s.elev = std::clamp(s.elev - sy * 0.012f, -0.6f, 0.9f);   // ~40 graus/s (a horizontal e ~170)
 
-                // mouse (etapa 7, wotm_mouse.hpp): so na orbita do jogador do teclado. Deslocamento direto (angulo por pixel, ~1000
-                // pixels por 140 graus na sensibilidade 5), somado depois do analogico; para cima olha para cima, como o analogico.
+                // mouse / Android 1:1 touch camera (wotm_mouse.hpp): so na orbita do jogador do teclado (ou P1 no Android).
+                // Deslocamento direto em pixels, somado depois do analogico.
                 float mx = 0.f, my = 0.f;
+#if defined(__ANDROID__)
+                if (slot == 0)
+                {
+                    wotm::mouse::take(mx, my);
+                    testMouse(frames, mx, my);
+                    mx *= 0.0042f * sens;
+                    my *= 0.0026f * (wotm::settings::on(wotm::settings::CamInvertY) ? -sens : sens);
+                    if (mx != 0.f || my != 0.f)
+                    {
+                        s.still = 0;
+                        s.elev = std::clamp(s.elev + my, -0.6f, 0.9f);
+                    }
+                }
+#else
                 if (slot == wotm::mouse::g_kbPlayer.load(std::memory_order_relaxed))
                 {
                     if (FAST_READ32(wotm::sym::isPaused) == 0u)
@@ -497,6 +511,7 @@ namespace
                         s.elev = std::clamp(s.elev + my, -0.6f, 0.9f);
                     }
                 }
+#endif
                 const bool moved = stickMoved || mx != 0.f || my != 0.f;
 
                 // alvo travado (etapa 2): a camera vai depressa para tras do monstro na linha do alvo (os dois na tela); o analogico

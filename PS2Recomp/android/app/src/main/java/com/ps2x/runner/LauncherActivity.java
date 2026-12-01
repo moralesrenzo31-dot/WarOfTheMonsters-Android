@@ -1,6 +1,7 @@
 package com.ps2x.runner;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -64,6 +65,7 @@ public class LauncherActivity extends Activity {
     private static final String KEY_FX_DENSITY = "pref_fx_density";       // "0" (Optimized), "1" (Full PS2)
     private static final String KEY_CAMERA = "pref_camera";               // "1", "0"
     private static final String KEY_TOUCH_CAM = "pref_touch_cam";         // "1" (Center Zone), "0" (Off)
+    private static final String KEY_TOUCH_CAM_SENS = "pref_touch_cam_sens"; // "0.7", "1.1", "1.5", "2.2", "3.0"
     private static final String KEY_SKIP_LAUNCHER = "pref_skip_launcher"; // "0", "1"
     private static final String KEY_LOCKTOGGLE = "pref_locktoggle";       // "1", "0"
     private static final String KEY_HUD_SHOW = "pref_hud_show";           // "1", "0"
@@ -92,6 +94,10 @@ public class LauncherActivity extends Activity {
 
     private TextView isoInfoText;
     private TextView activePresetChip;
+    private LinearLayout launchBtnView;
+    private TextView launchBigText;
+    private TextView launchSmallText;
+    private TextView restartGameBtn;
     private LinearLayout[] presetCards;
     private TextView[] presetBadges;
     private TextView navHomeBtn;
@@ -161,7 +167,30 @@ public class LauncherActivity extends Activity {
         }
     }
 
+    private boolean isGameSessionRunning() {
+        try {
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return false;
+            List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
+            if (procs == null) return false;
+            String gameProc = getPackageName() + ":game";
+            for (ActivityManager.RunningAppProcessInfo info : procs) {
+                if (gameProc.equals(info.processName)) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
     private void exitLauncherApp() {
+        try {
+            Intent quit = new Intent(GameActivity.ACTION_QUIT_GAME);
+            quit.setPackage(getPackageName());
+            sendBroadcast(quit);
+        } catch (Throwable ignored) {
+        }
         try {
             finishAffinity();
         } catch (Throwable ignored) {
@@ -170,7 +199,7 @@ public class LauncherActivity extends Activity {
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             android.os.Process.killProcess(android.os.Process.myPid());
             System.exit(0);
-        }, 100);
+        }, 120);
     }
 
     private String tr(String es, String en, String pt) {
@@ -605,7 +634,23 @@ public class LauncherActivity extends Activity {
         launchSmall.setLetterSpacing(0.10f);
         launchBtn.addView(launchSmall);
 
+        launchBtnView = launchBtn;
+        launchBigText = launchBig;
+        launchSmallText = launchSmall;
         heroCard.addView(launchBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
+
+        restartGameBtn = new TextView(this);
+        restartGameBtn.setText(tr("↻  REINICIAR PARTIDA DESDE CERO", "↻  RESTART MATCH FROM SCRATCH", "↻  REINICIAR PARTIDA DO ZERO"));
+        restartGameBtn.setTextColor(Color.parseColor("#FFD2C8"));
+        restartGameBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        restartGameBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        restartGameBtn.setGravity(Gravity.CENTER);
+        restartGameBtn.setBackground(roundedBox(Color.parseColor("#3B1A16"), Color.parseColor("#D46A5E"), 1, 10));
+        restartGameBtn.setOnClickListener(v -> restartNativeGame());
+        restartGameBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams rstLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+        rstLp.topMargin = dp(8);
+        heroCard.addView(restartGameBtn, rstLp);
 
         LinearLayout paramCard = new LinearLayout(this);
         paramCard.setOrientation(LinearLayout.HORIZONTAL);
@@ -896,6 +941,10 @@ public class LauncherActivity extends Activity {
                 new String[]{tr("Zona Central Segura", "Safe Center Zone", "Zona Central Segura"), tr("Desactivado", "Off", "Desativado")},
                 new String[]{"1", "0"});
 
+        addSegmentedOption(card, tr("Sensibilidad de Cámara Táctil", "Touch Camera Sensitivity", "Sensibilidade da Câmera Tátil"), KEY_TOUCH_CAM_SENS, "1.5",
+                new String[]{"0.7x", "1.1x", tr("1.5x (Recom.)", "1.5x (Recom.)", "1.5x (Recom.)"), "2.2x", tr("3.0x (Rápido)", "3.0x (Fast)", "3.0x (Rápido)")},
+                new String[]{"0.7", "1.1", "1.5", "2.2", "3.0"});
+
         addSegmentedOption(card, tr("Modo de Fijar Objetivo (Lock-On)", "Target Lock-On Mode", "Modo de Travar Alvo (Lock-On)"), KEY_LOCKTOGGLE, "1",
                 new String[]{tr("Moderno (Toque R1 / L1 Escudo)", "Modern (Tap R1 / L1 Block)", "Moderno (Toque R1 / L1 Defesa)"), tr("Clásico (Mantener L1+R1)", "Classic (Hold L1+R1)", "Clássico (Segurar L1+R1)")},
                 new String[]{"1", "0"});
@@ -944,7 +993,7 @@ public class LauncherActivity extends Activity {
             SharedPreferences.Editor ed = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit();
             ed.remove(KEY_LANG).remove(KEY_RES).remove(KEY_HZ).remove(KEY_INTERP).remove(KEY_GSTRUNC).remove(KEY_TEXFILTER)
               .remove(KEY_SHADOWS).remove(KEY_SHOW_FPS).remove(KEY_FX_DENSITY).remove(KEY_CAMERA).remove(KEY_TOUCH_CAM)
-              .remove(KEY_SKIP_LAUNCHER).remove(KEY_LOCKTOGGLE).remove(KEY_HUD_SHOW).remove(KEY_HUD_SCALE)
+              .remove(KEY_TOUCH_CAM_SENS).remove(KEY_SKIP_LAUNCHER).remove(KEY_LOCKTOGGLE).remove(KEY_HUD_SHOW).remove(KEY_HUD_SCALE)
               .remove(KEY_HUD_OPACITY).remove(KEY_FMV).remove(KEY_ANNOUNCER).remove(KEY_ENEMYBARS).apply();
             Toast.makeText(this, tr("Ajustes restablecidos.", "Settings reset to defaults.", "Ajustes redefinidos."), Toast.LENGTH_SHORT).show();
             recreate();
@@ -1179,6 +1228,28 @@ public class LauncherActivity extends Activity {
             double mb = isoSize / (1024.0 * 1024.0);
             isoInfoText.setText(String.format(Locale.US, "%s (%.0f MB) • %s %s", isoName, mb, discId, tr("Listo", "Ready", "Pronto")));
 
+            boolean running = isGameSessionRunning();
+            if (launchBtnView != null && launchBigText != null && launchSmallText != null) {
+                GradientDrawable bg = new GradientDrawable(
+                        GradientDrawable.Orientation.LEFT_RIGHT,
+                        running
+                                ? new int[]{Color.parseColor("#1D8449"), Color.parseColor("#11522D")}
+                                : new int[]{Color.parseColor("#E84435"), Color.parseColor("#B52418")}
+                );
+                bg.setCornerRadius(dp(14));
+                bg.setStroke(dp(2), Color.parseColor(running ? "#7FE8AB" : "#F5B698"));
+                launchBtnView.setBackground(bg);
+                launchBigText.setText(running
+                        ? tr("▶  REANUDAR PARTIDA", "▶  RESUME MATCH", "▶  RETOMAR PARTIDA")
+                        : tr("▶  JUGAR AHORA", "▶  PLAY NOW", "▶  JOGAR AGORA"));
+                launchSmallText.setText(running
+                        ? tr("PARTIDA EN PAUSA — CONTINÚA DONDE QUEDASTE CON LOS AJUSTES NUEVOS", "PAUSED SESSION — CONTINUE RIGHT WHERE YOU LEFT OFF", "PARTIDA EM PAUSA — CONTINUE DE ONDE PAROU")
+                        : tr("INICIAR MOTOR NATIVO CON CONFIGURACIÓN GUARDADA", "LAUNCH NATIVE ENGINE WITH SAVED PROFILE", "INICIAR MOTOR NATIVO COM PERFIL SALVO"));
+            }
+            if (restartGameBtn != null) {
+                restartGameBtn.setVisibility(running ? View.VISIBLE : View.GONE);
+            }
+
             setupCardView.setVisibility(View.GONE);
             launchScreenView.setVisibility(View.VISIBLE);
         } else {
@@ -1241,6 +1312,7 @@ public class LauncherActivity extends Activity {
                   .append(" interp=").append(p.getString(KEY_INTERP, "0"))
                   .append(" camera=").append(p.getString(KEY_CAMERA, "1"))
                   .append(" touchCam=").append(p.getString(KEY_TOUCH_CAM, "1"))
+                  .append(" touchCamSens=").append(p.getString(KEY_TOUCH_CAM_SENS, "1.5"))
                   .append(" texFilter=").append(p.getString(KEY_TEXFILTER, "0"))
                   .append(" lang=").append(p.getString(KEY_LANG, "es")).append("\n\n");
                 sb.append("=== logcat (last 600 lines) ===\n");
@@ -1708,6 +1780,24 @@ public class LauncherActivity extends Activity {
         return res;
     }
 
+    private void restartNativeGame() {
+        try {
+            Intent quit = new Intent(GameActivity.ACTION_QUIT_GAME);
+            quit.setPackage(getPackageName());
+            sendBroadcast(quit);
+        } catch (Throwable ignored) {
+        }
+        if (restartGameBtn != null) {
+            restartGameBtn.setEnabled(false);
+        }
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (restartGameBtn != null) {
+                restartGameBtn.setEnabled(true);
+            }
+            launchNativeGame();
+        }, 280);
+    }
+
     private void launchNativeGame() {
         if (!isConfiguredAndValid()) {
             refreshState();
@@ -1745,6 +1835,7 @@ public class LauncherActivity extends Activity {
             String fxDensity = prefs.getString(KEY_FX_DENSITY, "0");
             String camera = prefs.getString(KEY_CAMERA, "1");
             String touchCam = prefs.getString(KEY_TOUCH_CAM, "1");
+            String touchCamSens = prefs.getString(KEY_TOUCH_CAM_SENS, "1.5");
             String lockToggle = prefs.getString(KEY_LOCKTOGGLE, "1");
             String fmv = prefs.getString(KEY_FMV, "1");
             String hudShow = prefs.getString(KEY_HUD_SHOW, "1");
@@ -1781,6 +1872,7 @@ public class LauncherActivity extends Activity {
             envBundle.putString("WOTM_LOCKTOGGLE", lockToggle);
             envBundle.putString("WOTM_CAMERA", camera);
             envBundle.putString("WOTM_TOUCH_CAM", touchCam);
+            envBundle.putString("WOTM_TOUCH_CAM_SENS", touchCamSens);
             envBundle.putString("WOTM_HUD_SHOW", hudShow);
             envBundle.putString("WOTM_HUD_SCALE", hudScale);
             envBundle.putString("WOTM_HUD_OPACITY", hudOpacity);
@@ -1807,6 +1899,7 @@ public class LauncherActivity extends Activity {
         Intent gameIntent = new Intent(this, GameActivity.class);
         gameIntent.putExtra("target_hz", "30".equals(prefs.getString(KEY_HZ, "60")) ? 30 : 60);
         gameIntent.putExtra("wotm_env", envBundle);
+        gameIntent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         startActivity(gameIntent);
     }
 }

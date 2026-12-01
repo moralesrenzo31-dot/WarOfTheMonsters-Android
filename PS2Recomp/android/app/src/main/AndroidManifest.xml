@@ -30,6 +30,7 @@
         <activity
             android:name=".GameActivity"
             android:process=":game"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:screenOrientation="landscape"
             android:theme="@style/WotmFullscreenTheme"

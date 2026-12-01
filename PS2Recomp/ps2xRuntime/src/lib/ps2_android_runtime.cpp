@@ -4,6 +4,7 @@
 #include <GLES2/gl2.h>
 #include <jni.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -186,6 +187,11 @@ namespace
     JavaVM *g_androidJvm = nullptr;
     jobject g_gameActivityRef = nullptr;
 
+    // Pause & live-settings reload state shared across Android UI, EE, audio & render threads
+    std::atomic<bool> g_androidGamePaused{false};
+    std::atomic<uint32_t> g_liveSettingsSeq{1u};
+    std::atomic<void (*)(bool)> g_pauseCallback{nullptr};
+
     void requestReturnToLauncher()
     {
         JavaVM *jvm = nullptr;
@@ -262,8 +268,31 @@ namespace
 
     inline bool touchCamEnabled()
     {
-        const char *e = std::getenv("WOTM_TOUCH_CAM");
-        return !(e && (e[0] == '0' || e[0] == 'f' || e[0] == 'F'));
+        static uint32_t s_seq = 0;
+        static bool s_val = true;
+        const uint32_t seq = g_liveSettingsSeq.load(std::memory_order_acquire);
+        if (seq != s_seq)
+        {
+            s_seq = seq;
+            const char *e = std::getenv("WOTM_TOUCH_CAM");
+            s_val = !(e && (e[0] == '0' || e[0] == 'f' || e[0] == 'F'));
+        }
+        return s_val;
+    }
+
+    inline float touchCamSens()
+    {
+        static uint32_t s_seq = 0;
+        static float s_val = 1.5f;
+        const uint32_t seq = g_liveSettingsSeq.load(std::memory_order_acquire);
+        if (seq != s_seq)
+        {
+            s_seq = seq;
+            const char *e = std::getenv("WOTM_TOUCH_CAM_SENS");
+            const float v = (e && *e) ? static_cast<float>(std::atof(e)) : 1.5f;
+            s_val = (v >= 0.3f && v <= 5.0f) ? v : 1.5f;
+        }
+        return s_val;
     }
 
     inline TouchOwner *findTouchOwner(int id)
@@ -302,6 +331,9 @@ namespace
         float dodgeRScale = 1.0f;      // R2 (Dodge Right)
         float tauntScale = 1.0f;       // Select (Taunt)
         float pauseScale = 1.0f;       // Start (Pause)
+        float menuBtnScale = 1.0f;     // Top Dock: MENU
+        float hideBtnScale = 1.0f;     // Top Dock: OCULTAR/MOSTRAR
+        float editBtnScale = 1.0f;     // Top Dock: AJUSTAR
 
         // Individual element pixel offsets
         float stickDx = 0.0f, stickDy = 0.0f;
@@ -318,6 +350,9 @@ namespace
         float dodgeRDx = 0.0f, dodgeRDy = 0.0f;
         float tauntDx = 0.0f, tauntDy = 0.0f;
         float pauseDx = 0.0f, pauseDy = 0.0f;
+        float menuBtnDx = 0.0f, menuBtnDy = 0.0f;
+        float hideBtnDx = 0.0f, hideBtnDy = 0.0f;
+        float editBtnDx = 0.0f, editBtnDy = 0.0f;
     } g_hud;
 
     enum HudElemId
@@ -336,6 +371,9 @@ namespace
         ELEM_DODGER,
         ELEM_TAUNT,
         ELEM_PAUSE,
+        ELEM_TOP_MENU,
+        ELEM_TOP_HIDE,
+        ELEM_TOP_EDIT,
         ELEM_COUNT
     };
 
@@ -346,14 +384,21 @@ namespace
 
     inline int hudLangCode()
     {
-        static const int lang = [] {
+        static uint32_t s_seq = 0;
+        static int s_lang = 0;
+        const uint32_t seq = g_liveSettingsSeq.load(std::memory_order_acquire);
+        if (seq != s_seq)
+        {
+            s_seq = seq;
             const char *e = std::getenv("WOTM_LANG");
-            if (!e) return 0;
-            if (e[0] == 'e' || e[0] == 'E') return 1;
-            if (e[0] == 'p' || e[0] == 'P') return 2;
-            return 0;
-        }();
-        return lang;
+            if (e && (e[0] == 'e' || e[0] == 'E') && (e[1] == 'n' || e[1] == 'N'))
+                s_lang = 1;
+            else if (e && (e[0] == 'p' || e[0] == 'P'))
+                s_lang = 2;
+            else
+                s_lang = 0;
+        }
+        return s_lang;
     }
 
     inline const char *elemName(int id)
@@ -377,6 +422,9 @@ namespace
             case ELEM_DODGER: return "DODGE RIGHT (R2)";
             case ELEM_TAUNT: return "TAUNT (SELECT)";
             case ELEM_PAUSE: return "PAUSE (START)";
+            case ELEM_TOP_MENU: return "TOP MENU BUTTON";
+            case ELEM_TOP_HIDE: return "TOP HIDE/SHOW BUTTON";
+            case ELEM_TOP_EDIT: return "TOP EDIT BUTTON";
             default: return "CONTROL";
             }
         }
@@ -398,6 +446,9 @@ namespace
             case ELEM_DODGER: return "ESQUIVA DIR (R2)";
             case ELEM_TAUNT: return "PROVOCAR (SELECT)";
             case ELEM_PAUSE: return "PAUSA (START)";
+            case ELEM_TOP_MENU: return "BOTAO MENU";
+            case ELEM_TOP_HIDE: return "BOTAO OCULTAR/MOSTRAR";
+            case ELEM_TOP_EDIT: return "BOTAO AJUSTAR";
             default: return "ELEMENTO";
             }
         }
@@ -417,6 +468,9 @@ namespace
         case ELEM_DODGER: return "ESQUIVA DER (R2)";
         case ELEM_TAUNT: return "BURLA (SELECT)";
         case ELEM_PAUSE: return "PAUSA (START)";
+        case ELEM_TOP_MENU: return "BOTON SUPERIOR MENU";
+        case ELEM_TOP_HIDE: return "BOTON SUPERIOR OCULTAR";
+        case ELEM_TOP_EDIT: return "BOTON SUPERIOR AJUSTAR";
         default: return "ELEMENTO";
         }
     }
@@ -439,6 +493,9 @@ namespace
         case ELEM_DODGER: return &g_hud.dodgeRScale;
         case ELEM_TAUNT: return &g_hud.tauntScale;
         case ELEM_PAUSE: return &g_hud.pauseScale;
+        case ELEM_TOP_MENU: return &g_hud.menuBtnScale;
+        case ELEM_TOP_HIDE: return &g_hud.hideBtnScale;
+        case ELEM_TOP_EDIT: return &g_hud.editBtnScale;
         default: return &g_hud.attackScale;
         }
     }
@@ -461,6 +518,9 @@ namespace
         case ELEM_DODGER: g_hud.dodgeRDx += ddx; g_hud.dodgeRDy += ddy; break;
         case ELEM_TAUNT: g_hud.tauntDx += ddx; g_hud.tauntDy += ddy; break;
         case ELEM_PAUSE: g_hud.pauseDx += ddx; g_hud.pauseDy += ddy; break;
+        case ELEM_TOP_MENU: g_hud.menuBtnDx += ddx; g_hud.menuBtnDy += ddy; break;
+        case ELEM_TOP_HIDE: g_hud.hideBtnDx += ddx; g_hud.hideBtnDy += ddy; break;
+        case ELEM_TOP_EDIT: g_hud.editBtnDx += ddx; g_hud.editBtnDy += ddy; break;
         }
     }
 
@@ -472,7 +532,7 @@ namespace
 
     inline void elemReset(int id)
     {
-        *elemScalePtr(id) = g_launcherBaseScale;
+        *elemScalePtr(id) = (id >= ELEM_TOP_MENU) ? 1.0f : g_launcherBaseScale;
         switch (id)
         {
         case ELEM_STICK: g_hud.stickDx = g_hud.stickDy = 0.0f; break;
@@ -489,6 +549,9 @@ namespace
         case ELEM_DODGER: g_hud.dodgeRDx = g_hud.dodgeRDy = 0.0f; break;
         case ELEM_TAUNT: g_hud.tauntDx = g_hud.tauntDy = 0.0f; break;
         case ELEM_PAUSE: g_hud.pauseDx = g_hud.pauseDy = 0.0f; break;
+        case ELEM_TOP_MENU: g_hud.menuBtnDx = g_hud.menuBtnDy = 0.0f; break;
+        case ELEM_TOP_HIDE: g_hud.hideBtnDx = g_hud.hideBtnDy = 0.0f; break;
+        case ELEM_TOP_EDIT: g_hud.editBtnDx = g_hud.editBtnDy = 0.0f; break;
         }
     }
 
@@ -562,6 +625,9 @@ namespace
             else if (k == "dodgeRScale") g_hud.dodgeRScale = std::clamp(v, 0.50f, 2.00f);
             else if (k == "tauntScale") g_hud.tauntScale = std::clamp(v, 0.50f, 2.00f);
             else if (k == "pauseScale") g_hud.pauseScale = std::clamp(v, 0.50f, 2.00f);
+            else if (k == "menuBtnScale") g_hud.menuBtnScale = std::clamp(v, 0.65f, 1.80f);
+            else if (k == "hideBtnScale") g_hud.hideBtnScale = std::clamp(v, 0.65f, 1.80f);
+            else if (k == "editBtnScale") g_hud.editBtnScale = std::clamp(v, 0.65f, 1.80f);
             // Offsets
             else if (k == "stickDx") g_hud.stickDx = v;
             else if (k == "stickDy") g_hud.stickDy = v;
@@ -591,6 +657,12 @@ namespace
             else if (k == "tauntDy") g_hud.tauntDy = v;
             else if (k == "pauseDx") g_hud.pauseDx = v;
             else if (k == "pauseDy") g_hud.pauseDy = v;
+            else if (k == "menuBtnDx") g_hud.menuBtnDx = v;
+            else if (k == "menuBtnDy") g_hud.menuBtnDy = v;
+            else if (k == "hideBtnDx") g_hud.hideBtnDx = v;
+            else if (k == "hideBtnDy") g_hud.hideBtnDy = v;
+            else if (k == "editBtnDx") g_hud.editBtnDx = v;
+            else if (k == "editBtnDy") g_hud.editBtnDy = v;
             // Legacy fallbacks
             else if (k == "actionDx") { g_hud.attackDx = v; g_hud.grabDx = v; g_hud.heavyDx = v; g_hud.jumpDx = v; }
             else if (k == "actionDy") { g_hud.attackDy = v; g_hud.grabDy = v; g_hud.heavyDy = v; g_hud.jumpDy = v; }
@@ -600,7 +672,7 @@ namespace
         if (hasFileLauncherScale && std::fabs(g_launcherBaseScale - fileLauncherScale) > 0.01f && fileLauncherScale > 0.1f)
         {
             const float ratio = g_launcherBaseScale / fileLauncherScale;
-            for (int id = 0; id < ELEM_COUNT; ++id)
+            for (int id = 0; id < ELEM_TOP_MENU; ++id)
             {
                 float *p = elemScalePtr(id);
                 *p = std::clamp(*p * ratio, 0.50f, 2.00f);
@@ -632,6 +704,9 @@ namespace
         file << "dodgeRScale=" << g_hud.dodgeRScale << "\n";
         file << "tauntScale=" << g_hud.tauntScale << "\n";
         file << "pauseScale=" << g_hud.pauseScale << "\n";
+        file << "menuBtnScale=" << g_hud.menuBtnScale << "\n";
+        file << "hideBtnScale=" << g_hud.hideBtnScale << "\n";
+        file << "editBtnScale=" << g_hud.editBtnScale << "\n";
         // Offsets
         file << "stickDx=" << g_hud.stickDx << "\n";
         file << "stickDy=" << g_hud.stickDy << "\n";
@@ -661,6 +736,12 @@ namespace
         file << "tauntDy=" << g_hud.tauntDy << "\n";
         file << "pauseDx=" << g_hud.pauseDx << "\n";
         file << "pauseDy=" << g_hud.pauseDy << "\n";
+        file << "menuBtnDx=" << g_hud.menuBtnDx << "\n";
+        file << "menuBtnDy=" << g_hud.menuBtnDy << "\n";
+        file << "hideBtnDx=" << g_hud.hideBtnDx << "\n";
+        file << "hideBtnDy=" << g_hud.hideBtnDy << "\n";
+        file << "editBtnDx=" << g_hud.editBtnDx << "\n";
+        file << "editBtnDy=" << g_hud.editBtnDy << "\n";
     }
 
     void resetHudLayout()
@@ -672,7 +753,7 @@ namespace
 
     struct HudStrings
     {
-        const char *hide, *show, *edit, *save, *launcher, *exitConfirm, *exitHint, *move;
+        const char *hide, *show, *edit, *save, *doneBtn, *launcher, *exitConfirm, *exitHint, *move;
         const char *attack, *grab, *heavy, *jump, *ulti1, *ulti2;
         const char *lock, *shield, *dodgeL, *dodgeR, *taunt, *pause;
         const char *resetElem, *sizeMinusFmt, *sizePlus, *opacFmt, *editingFmt, *editHint;
@@ -680,27 +761,27 @@ namespace
 
     const HudStrings &hudStrings()
     {
-        static const HudStrings kEs = {"OCULTAR", "MOSTRAR", "AJUSTAR", "GUARDAR", "MENU", "SALIR?",
+        static const HudStrings kEs = {"OCULTAR", "MOSTRAR", "AJUSTAR", "EDITAR", "LISTO", "MENU", "SALIR?",
                                        "Toca SALIR? o Atras otra vez para volver al Launcher", "MOVER",
                                        "ATACAR",  "AGARRAR",   "FUERTE",      "SALTAR",  "ULTI 1",   "ULTI 2",
                                        "FIJAR",   "ESCUDO",    "ESQ I",       "ESQ D",   "BURLA",    "PAUSA",
                                        "RESET ELEM", "- TAM (%.0f%%)", "+ TAM", "OPAC: %.0f%%",
                                        "EDITANDO: %s | TAMANO: %.0f%% (Toca otro para cambiar)",
-                                       "Toca un boton para seleccionarlo, usa [+ TAM] / [- TAM] para escalarlo o arrastralo."};
-        static const HudStrings kEn = {"HIDE",    "SHOW",    "EDIT",    "SAVE",    "MENU", "EXIT?",
+                                       "Toca cualquier boton (incluidos MENU/OCULTAR/AJUSTAR) para mover o escalar; pulsa [LISTO] al terminar."};
+        static const HudStrings kEn = {"HIDE",    "SHOW",    "EDIT",    "EDIT",   "DONE",  "MENU", "EXIT?",
                                        "Tap EXIT? or Back again to return to Launcher", "MOVE",
                                        "ATTACK",  "GRAB",      "HEAVY",       "JUMP",    "ULTI 1",   "ULTI 2",
                                        "LOCK",    "BLOCK",     "DODGE L",     "DODGE R", "TAUNT",    "PAUSE",
                                        "RESET BTN", "- SIZE (%.0f%%)", "+ SIZE", "OPAC: %.0f%%",
                                        "EDITING: %s | SIZE: %.0f%% (Tap another to switch)",
-                                       "Tap any button to select it, use [+ SIZE] / [- SIZE] to resize, or drag to move."};
-        static const HudStrings kPt = {"OCULTAR", "MOSTRAR", "AJUSTAR", "SALVAR",  "MENU", "SAIR?",
+                                       "Tap any button (including MENU/HIDE/EDIT) to move or resize; tap [DONE] when finished."};
+        static const HudStrings kPt = {"OCULTAR", "MOSTRAR", "AJUSTAR", "EDITAR", "PRONTO", "MENU", "SAIR?",
                                        "Toque SAIR? ou Voltar novamente para ir ao Launcher", "MOVER",
                                        "ATACAR",  "AGARRAR",   "FORTE",       "PULAR",   "ULTI 1",   "ULTI 2",
                                        "TRAVAR",  "DEFESA",    "ESQ E",       "ESQ D",   "PROVOC",   "PAUSA",
                                        "RESETAR", "- TAM (%.0f%%)", "+ TAM", "OPAC: %.0f%%",
                                        "EDITANDO: %s | TAMANHO: %.0f%% (Toque outro para trocar)",
-                                       "Toque um botao para selecionar, use [+ TAM] / [- TAM] para escalar ou arraste."};
+                                       "Toque qualquer botao (incluindo MENU/OCULTAR/AJUSTAR) para mover ou escalar; toque [PRONTO]."};
         const int lang = hudLangCode();
         return lang == 1 ? kEn : (lang == 2 ? kPt : kEs);
     }
@@ -739,35 +820,33 @@ namespace
         const float t = std::max(2.0f, s * 0.16f);
         switch (ic)
         {
-        case Icon::Claw:   // three claw slashes (Light Attack / Claw)
-            for (int i = -1; i <= 1; ++i)
-            {
-                const float o = i * s * 0.36f;
-                DrawLineEx(Vector2{x - s * 0.45f + o, y + s * 0.55f}, Vector2{x + s * 0.25f + o, y - s * 0.55f}, t, col);
-                tri(Vector2{x + s * 0.25f + o, y - s * 0.55f}, Vector2{x + s * 0.12f + o, y - s * 0.30f},
-                    Vector2{x + s * 0.36f + o, y - s * 0.38f}, col);
-            }
+        case Icon::Claw:   // Bold gauntlet punch burst + impact rays (ATACAR - unmistakable strike icon)
+            DrawRectangleRounded(Rectangle{x - s * 0.56f, y - s * 0.24f, s * 0.52f, s * 0.48f}, 0.35f, 4, col);
+            DrawCircleV(Vector2{x + s * 0.14f, y}, s * 0.34f, col);
+            tri(Vector2{x + s * 0.34f, y - s * 0.44f}, Vector2{x + s * 0.78f, y - s * 0.24f}, Vector2{x + s * 0.36f, y - s * 0.12f}, col);
+            tri(Vector2{x + s * 0.44f, y - s * 0.12f}, Vector2{x + s * 0.88f, y}, Vector2{x + s * 0.44f, y + s * 0.12f}, col);
+            tri(Vector2{x + s * 0.34f, y + s * 0.44f}, Vector2{x + s * 0.36f, y + s * 0.12f}, Vector2{x + s * 0.78f, y + s * 0.24f}, col);
             break;
-        case Icon::Smash:   // heavy meteor fist (Heavy Attack)
-            DrawCircleV(Vector2{x, y - s * 0.12f}, s * 0.38f, col);
-            tri(Vector2{x - s * 0.36f, y - s * 0.05f}, Vector2{x + s * 0.36f, y - s * 0.05f}, Vector2{x, y + s * 0.62f}, col);
-            DrawLineEx(Vector2{x - s * 0.75f, y + s * 0.55f}, Vector2{x - s * 0.42f, y + s * 0.35f}, t * 0.8f, col);
-            DrawLineEx(Vector2{x + s * 0.75f, y + s * 0.55f}, Vector2{x + s * 0.42f, y + s * 0.35f}, t * 0.8f, col);
-            DrawLineEx(Vector2{x - s * 0.62f, y - s * 0.62f}, Vector2{x - s * 0.40f, y - s * 0.46f}, t * 0.7f, col);
-            DrawLineEx(Vector2{x + s * 0.62f, y - s * 0.62f}, Vector2{x + s * 0.40f, y - s * 0.46f}, t * 0.7f, col);
+        case Icon::Smash:   // Heavy twin-hammer downward slam + ground shockwaves (FUERTE - unmistakable heavy smash)
+            DrawRectangleRounded(Rectangle{x - s * 0.58f, y - s * 0.58f, s * 1.16f, s * 0.44f}, 0.28f, 4, col);
+            DrawRectangleRec(Rectangle{x - s * 0.14f, y - s * 0.18f, s * 0.28f, s * 0.56f}, col);
+            DrawLineEx(Vector2{x - s * 0.74f, y + s * 0.52f}, Vector2{x + s * 0.74f, y + s * 0.52f}, t * 1.1f, col);
+            tri(Vector2{x - s * 0.55f, y + s * 0.52f}, Vector2{x - s * 0.72f, y + s * 0.22f}, Vector2{x - s * 0.34f, y + s * 0.38f}, col);
+            tri(Vector2{x + s * 0.55f, y + s * 0.52f}, Vector2{x + s * 0.34f, y + s * 0.38f}, Vector2{x + s * 0.72f, y + s * 0.22f}, col);
             break;
-        case Icon::Grab:   // pincer claws grabbing a girder / vehicle
-            DrawRing(Vector2{x - s * 0.18f, y}, s * 0.42f, s * 0.42f + t, 100.0f, 260.0f, 16, col);
-            DrawRing(Vector2{x + s * 0.18f, y}, s * 0.42f, s * 0.42f + t, -80.0f, 80.0f, 16, col);
-            DrawRectangleRec(Rectangle{x - s * 0.17f, y - s * 0.17f, s * 0.34f, s * 0.34f}, col);
+        case Icon::Grab:   // Twin monster grasping jaws/pincers closing around a lifted block (AGARRAR)
+            DrawRing(Vector2{x - s * 0.20f, y}, s * 0.46f, s * 0.46f + t * 1.15f, 105.0f, 255.0f, 16, col);
+            DrawRing(Vector2{x + s * 0.20f, y}, s * 0.46f, s * 0.46f + t * 1.15f, -75.0f, 75.0f, 16, col);
+            tri(Vector2{x - s * 0.36f, y - s * 0.48f}, Vector2{x - s * 0.12f, y - s * 0.32f}, Vector2{x - s * 0.28f, y - s * 0.18f}, col);
+            tri(Vector2{x + s * 0.36f, y - s * 0.48f}, Vector2{x + s * 0.28f, y - s * 0.18f}, Vector2{x + s * 0.12f, y - s * 0.32f}, col);
+            tri(Vector2{x - s * 0.36f, y + s * 0.48f}, Vector2{x - s * 0.28f, y + s * 0.18f}, Vector2{x - s * 0.12f, y + s * 0.32f}, col);
+            tri(Vector2{x + s * 0.36f, y + s * 0.48f}, Vector2{x + s * 0.12f, y + s * 0.32f}, Vector2{x + s * 0.28f, y + s * 0.18f}, col);
+            DrawCircleV(Vector2{x, y}, s * 0.18f, col);
             break;
-        case Icon::Jump:   // double upward wings / jump chevrons
-            for (int i = 0; i < 2; ++i)
-            {
-                const float yy = y + s * 0.40f - i * s * 0.48f;
-                DrawLineEx(Vector2{x - s * 0.55f, yy + s * 0.20f}, Vector2{x, yy - s * 0.28f}, t, col);
-                DrawLineEx(Vector2{x, yy - s * 0.28f}, Vector2{x + s * 0.55f, yy + s * 0.20f}, t, col);
-            }
+        case Icon::Jump:   // Soaring upward leap arrow from ground launch bar (SALTAR - unmistakable jump)
+            tri(Vector2{x, y - s * 0.66f}, Vector2{x - s * 0.56f, y - s * 0.04f}, Vector2{x + s * 0.56f, y - s * 0.04f}, col);
+            DrawRectangleRec(Rectangle{x - s * 0.18f, y - s * 0.06f, s * 0.36f, s * 0.44f}, col);
+            DrawLineEx(Vector2{x - s * 0.62f, y + s * 0.56f}, Vector2{x + s * 0.62f, y + s * 0.56f}, t * 1.05f, col);
             break;
         case Icon::Star:   // 8-point shockwave star (Special Attack 1)
             for (int i = 0; i < 8; ++i)
@@ -979,6 +1058,63 @@ Java_com_ps2x_runner_GameActivity_nativeRegisterActivity(JNIEnv *env, jobject th
     g_gameActivityRef = globalRef;
 }
 
+bool ps2AndroidIsPaused()
+{
+    return g_androidGamePaused.load(std::memory_order_acquire);
+}
+
+uint32_t ps2AndroidLiveSettingsSeq()
+{
+    return g_liveSettingsSeq.load(std::memory_order_acquire);
+}
+
+void ps2AndroidSetPauseCallback(void (*cb)(bool))
+{
+    g_pauseCallback.store(cb, std::memory_order_release);
+}
+
+void ps2AndroidClearTouchPad();
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ps2x_runner_GameActivity_nativeSetPaused(JNIEnv *, jobject, jboolean paused)
+{
+    const bool p = (paused != JNI_FALSE);
+    g_androidGamePaused.store(p, std::memory_order_release);
+    if (p)
+        ps2AndroidClearTouchPad();
+    if (auto cb = g_pauseCallback.load(std::memory_order_acquire))
+        cb(p);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_ps2x_runner_GameActivity_nativeApplyLiveSettings(JNIEnv *, jobject)
+{
+    if (const char *envShow = std::getenv("WOTM_HUD_SHOW"))
+        g_showTouchOverlay = (envShow[0] != '0');
+    if (const char *envOp = std::getenv("WOTM_HUD_OPACITY"))
+    {
+        const float o = static_cast<float>(std::atof(envOp));
+        if (o >= 0.2f && o <= 1.0f)
+            g_hud.opacity = o;
+    }
+    if (const char *envScale = std::getenv("WOTM_HUD_SCALE"))
+    {
+        const float s = static_cast<float>(std::atof(envScale));
+        if (s >= 0.50f && s <= 2.00f && std::fabs(s - g_launcherBaseScale) > 0.01f && g_launcherBaseScale > 0.1f)
+        {
+            const float ratio = s / g_launcherBaseScale;
+            g_launcherBaseScale = s;
+            for (int id = 0; id < ELEM_TOP_MENU; ++id)
+            {
+                float *p = elemScalePtr(id);
+                *p = std::clamp(*p * ratio, 0.50f, 2.00f);
+            }
+            saveHudLayout();
+        }
+    }
+    g_liveSettingsSeq.fetch_add(1u, std::memory_order_release);
+}
+
 void ps2AndroidApplyTouchPad(uint16_t &btns, uint8_t *data)
 {
     const uint32_t packed = ps2AndroidPeekTouchState();
@@ -1059,79 +1195,83 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         g_draggedElement = -1;
     }
 
-    // Unified Top Dock Capsule: [MENU] | [OCULTAR/MOSTRAR] | [AJUSTAR/GUARDAR]
-    const float topBtnW = 92.0f * baseScale;
-    const float topBtnH = 30.0f * baseScale;
-    const float topGap = 5.0f * baseScale;
-    const float topTotalW = topBtnW * 3.0f + topGap * 2.0f;
+    // Independently movable & scalable Top Buttons: [MENU] | [OCULTAR/MOSTRAR] | [AJUSTAR]
+    const float topBaseW = 92.0f * baseScale;
+    const float topBaseH = 30.0f * baseScale;
+    const float topGap = 8.0f * baseScale;
+    const float topTotalW = topBaseW * 3.0f + topGap * 2.0f;
     const float topStartX = sw * 0.5f - topTotalW * 0.5f;
     const float topY = 8.0f * baseScale;
-    const Rectangle dockCapsule{topStartX - 8.0f * baseScale, topY - 4.0f * baseScale,
-                                topTotalW + 16.0f * baseScale, topBtnH + 8.0f * baseScale};
-    const Rectangle launcherRect{topStartX, topY, topBtnW, topBtnH};
-    const Rectangle toggleRect{topStartX + topBtnW + topGap, topY, topBtnW, topBtnH};
-    const Rectangle editRect{topStartX + (topBtnW + topGap) * 2.0f, topY, topBtnW, topBtnH};
+
+    auto makeTopRect = [&](int idx, float elemScale, float dx, float dy) -> Rectangle {
+        const float cx = topStartX + idx * (topBaseW + topGap) + topBaseW * 0.5f + dx;
+        const float cy = topY + topBaseH * 0.5f + dy;
+        const float w = topBaseW * elemScale;
+        const float h = topBaseH * elemScale;
+        return Rectangle{cx - w * 0.5f, cy - h * 0.5f, w, h};
+    };
+    const Rectangle launcherRect = makeTopRect(0, g_hud.menuBtnScale, g_hud.menuBtnDx, g_hud.menuBtnDy);
+    const Rectangle toggleRect = makeTopRect(1, g_hud.hideBtnScale, g_hud.hideBtnDx, g_hud.hideBtnDy);
+    const Rectangle editRect = makeTopRect(2, g_hud.editBtnScale, g_hud.editBtnDx, g_hud.editBtnDy);
 
     bool launcherHit = false;
     bool toggleHit = false;
     bool editHit = false;
-    for (int t = 0; t < touchCount; ++t)
+    if (!g_editMode)
     {
-        const int tid = GetTouchPointId(t);
-        const Vector2 p = GetTouchPosition(t);
-        TouchOwner *ow = findTouchOwner(tid);
-        if (CheckCollisionPointRec(p, launcherRect))
+        for (int t = 0; t < touchCount; ++t)
         {
-            if (!ow)
+            const int tid = GetTouchPointId(t);
+            const Vector2 p = GetTouchPosition(t);
+            TouchOwner *ow = findTouchOwner(tid);
+            if (CheckCollisionPointRec(p, launcherRect))
             {
-                g_touchOwners.push_back({tid, OWN_TOP_UI, -7, p});
-                launcherHit = true;
+                if (!ow)
+                {
+                    g_touchOwners.push_back({tid, OWN_TOP_UI, -7, p});
+                    launcherHit = true;
+                }
+                else if (ow->kind == OWN_TOP_UI && ow->sub == -7)
+                {
+                    ow->lastPos = p;
+                    launcherHit = true;
+                }
             }
-            else if (ow->kind == OWN_TOP_UI && ow->sub == -7)
+            else if (CheckCollisionPointRec(p, toggleRect))
             {
-                ow->lastPos = p;
-                launcherHit = true;
+                if (!ow)
+                {
+                    g_touchOwners.push_back({tid, OWN_TOP_UI, -1, p});
+                    toggleHit = true;
+                }
+                else if (ow->kind == OWN_TOP_UI && ow->sub == -1)
+                {
+                    ow->lastPos = p;
+                    toggleHit = true;
+                }
             }
-        }
-        else if (CheckCollisionPointRec(p, toggleRect))
-        {
-            if (!ow)
+            else if (CheckCollisionPointRec(p, editRect))
             {
-                g_touchOwners.push_back({tid, OWN_TOP_UI, -1, p});
-                toggleHit = true;
-            }
-            else if (ow->kind == OWN_TOP_UI && ow->sub == -1)
-            {
-                ow->lastPos = p;
-                toggleHit = true;
-            }
-        }
-        else if (CheckCollisionPointRec(p, editRect))
-        {
-            if (!ow)
-            {
-                g_touchOwners.push_back({tid, OWN_TOP_UI, -2, p});
-                editHit = true;
-            }
-            else if (ow->kind == OWN_TOP_UI && ow->sub == -2)
-            {
-                ow->lastPos = p;
-                editHit = true;
+                if (!ow)
+                {
+                    g_touchOwners.push_back({tid, OWN_TOP_UI, -2, p});
+                    editHit = true;
+                }
+                else if (ow->kind == OWN_TOP_UI && ow->sub == -2)
+                {
+                    ow->lastPos = p;
+                    editHit = true;
+                }
             }
         }
     }
     const double nowTime = GetTime();
     const bool backPressed = IsKeyPressed(KEY_BACK);
-    if ((launcherHit && !g_prevLauncherDown) || backPressed)
+    if (!g_editMode && ((launcherHit && !g_prevLauncherDown) || backPressed))
     {
         if (nowTime <= g_launcherConfirmUntil)
         {
             g_launcherConfirmUntil = 0.0;
-            if (g_editMode)
-            {
-                g_editMode = false;
-                saveHudLayout();
-            }
             requestReturnToLauncher();
         }
         else
@@ -1139,67 +1279,67 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             g_launcherConfirmUntil = nowTime + 2.8;
         }
     }
+    else if (g_editMode && backPressed)
+    {
+        g_editMode = false;
+        g_dragTouchId = -1;
+        g_draggedElement = -1;
+        saveHudLayout();
+    }
     g_prevLauncherDown = launcherHit;
-    const bool launcherConfirmActive = (nowTime <= g_launcherConfirmUntil);
+    const bool launcherConfirmActive = (!g_editMode && nowTime <= g_launcherConfirmUntil);
 
-    if (toggleHit && !g_prevToggleDown)
+    if (!g_editMode && toggleHit && !g_prevToggleDown)
     {
         g_showTouchOverlay = !g_showTouchOverlay;
-        if (!g_showTouchOverlay && g_editMode)
-        {
-            g_editMode = false;
-            g_dragTouchId = -1;
-            g_draggedElement = -1;
-            saveHudLayout();
-        }
     }
     g_prevToggleDown = toggleHit;
 
-    if (editHit && !g_prevEditToggleDown)
+    if (!g_editMode && editHit && !g_prevEditToggleDown)
     {
-        g_editMode = !g_editMode;
-        if (g_editMode)
-            g_showTouchOverlay = true;
+        g_editMode = true;
+        g_showTouchOverlay = true;
         g_dragTouchId = -1;
         g_draggedElement = -1;
-        if (!g_editMode) saveHudLayout();
     }
     g_prevEditToggleDown = editHit;
 
-    // Draw top dock capsule (always visible even when touch controls are hidden so user can always return to Launcher/Settings)
+    // Draw independent top buttons (always visible even when touch controls are hidden so player can always return to Launcher/Settings)
     const HudStrings &hs = hudStrings();
     {
         const Color gold{212, 163, 89, 255};
-        const int fs = std::max(9, static_cast<int>(11.0f * baseScale));
+        auto drawTopBtn = [&](const Rectangle &rc, float sc, const char *label, Color bg, Color border, Color txtCol, bool selInEdit) {
+            const int fs = std::max(9, static_cast<int>(11.0f * baseScale * sc));
+            DrawRectangleRounded(Rectangle{rc.x, rc.y + 2.0f * baseScale, rc.width, rc.height}, 0.5f, 8, withA(Color{0, 0, 0, 125}, 125));
+            DrawRectangleRounded(rc, 0.5f, 8, bg);
+            DrawRectangleRoundedLinesEx(rc, 0.5f, 8, std::max(1.1f, 1.4f * baseScale), border);
+            drawLabel(label, rc.x + rc.width * 0.5f, rc.y + (rc.height - fs) * 0.5f, fs, txtCol);
+            if (g_editMode && selInEdit)
+            {
+                DrawRectangleRoundedLinesEx(Rectangle{rc.x - 3.0f, rc.y - 3.0f, rc.width + 6.0f, rc.height + 6.0f},
+                                            0.5f, 8, 2.8f, Color{80, 255, 140, 240});
+            }
+        };
 
-        DrawRectangleRounded(dockCapsule, 0.5f, 10, withA(Color{10, 12, 18, 210}, 205));
-        DrawRectangleRoundedLinesEx(dockCapsule, 0.5f, 10, std::max(1.0f, 1.2f * baseScale), withA(Color{255, 255, 255, 42}, 70));
+        const Color launchBg = launcherConfirmActive ? withA(Color{198, 46, 36, 235}, 235) : withA(Color{14, 17, 25, 212}, 212);
+        const Color launchBorder = launcherConfirmActive ? Color{255, 135, 95, 255} : withA(Color{225, 130, 75, 225}, 225);
+        drawTopBtn(launcherRect, g_hud.menuBtnScale, launcherConfirmActive ? hs.exitConfirm : hs.launcher,
+                   launchBg, launchBorder, launcherConfirmActive ? WHITE : Color{255, 215, 175, 245}, g_selectedElement == ELEM_TOP_MENU);
 
-        const Color launchBg = launcherConfirmActive ? Color{198, 46, 36, 235} : Color{22, 26, 36, 200};
-        const Color launchBorder = launcherConfirmActive ? Color{255, 135, 95, 255} : Color{225, 130, 75, 220};
-        DrawRectangleRounded(launcherRect, 0.5f, 8, withA(launchBg, launcherConfirmActive ? 235 : 205));
-        DrawRectangleRoundedLinesEx(launcherRect, 0.5f, 8, std::max(1.0f, 1.3f * baseScale), withA(launchBorder, 230));
-        drawLabel(launcherConfirmActive ? hs.exitConfirm : hs.launcher, launcherRect.x + launcherRect.width * 0.5f,
-                  launcherRect.y + (launcherRect.height - fs) * 0.5f, fs,
-                  launcherConfirmActive ? WHITE : Color{255, 215, 175, 245});
+        drawTopBtn(toggleRect, g_hud.hideBtnScale, g_showTouchOverlay ? hs.hide : hs.show,
+                   withA(Color{14, 17, 25, 212}, 212), withA(gold, 210), Color{245, 232, 205, 245}, g_selectedElement == ELEM_TOP_HIDE);
 
-        DrawRectangleRounded(toggleRect, 0.5f, 8, withA(Color{22, 26, 36, 200}, 200));
-        DrawRectangleRoundedLinesEx(toggleRect, 0.5f, 8, std::max(1.0f, 1.3f * baseScale), withA(gold, 195));
-        drawLabel(g_showTouchOverlay ? hs.hide : hs.show, toggleRect.x + toggleRect.width * 0.5f,
-                  toggleRect.y + (toggleRect.height - fs) * 0.5f, fs, Color{245, 232, 205, 240});
-
-        const Color editCol = g_editMode ? Color{80, 220, 120, 255} : gold;
-        DrawRectangleRounded(editRect, 0.5f, 8, withA(Color{22, 26, 36, 200}, 200));
-        DrawRectangleRoundedLinesEx(editRect, 0.5f, 8, std::max(1.0f, 1.3f * baseScale), withA(editCol, 205));
-        drawLabel(g_editMode ? hs.save : hs.edit, editRect.x + editRect.width * 0.5f,
-                  editRect.y + (editRect.height - fs) * 0.5f, fs, g_editMode ? Color{100, 255, 150, 255} : Color{245, 232, 205, 240});
+        const Color editBorder = g_editMode ? Color{80, 220, 120, 255} : withA(gold, 215);
+        drawTopBtn(editRect, g_hud.editBtnScale, hs.edit,
+                   withA(Color{14, 17, 25, 212}, 212), editBorder,
+                   g_editMode ? Color{100, 255, 150, 255} : Color{245, 232, 205, 245}, g_selectedElement == ELEM_TOP_EDIT);
 
         if (launcherConfirmActive)
         {
             const int hfs = std::max(10, static_cast<int>(11.5f * baseScale));
             const int htw = MeasureText(hs.exitHint, hfs);
             const Rectangle hintRc{sw * 0.5f - (htw + 24.0f * baseScale) * 0.5f,
-                                   dockCapsule.y + dockCapsule.height + 5.0f * baseScale,
+                                   launcherRect.y + launcherRect.height + 6.0f * baseScale,
                                    htw + 24.0f * baseScale, static_cast<float>(hfs + 10)};
             DrawRectangleRounded(hintRc, 0.45f, 8, Color{150, 28, 22, 225});
             DrawRectangleRoundedLinesEx(hintRc, 0.45f, 8, 1.2f, Color{255, 165, 120, 230});
@@ -1291,16 +1431,16 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     const float dodgeRX = (sw - 192.0f * baseScale) + g_hud.dodgeRDx;
     const float dodgeRY = 98.0f * baseScale + g_hud.dodgeRDy;
 
-    // System Buttons (flanking top dock, completely clear of Drive-In bottom prompt bar & edit toolbar)
+    // System Buttons (flanking top dock at default, independently movable in Edit Mode)
     const float tauntW = 114.0f * baseScale * g_hud.tauntScale;
     const float tauntH = 34.0f * baseScale * g_hud.tauntScale;
-    const float tauntX = (launcherRect.x - 10.0f * baseScale - tauntW) + g_hud.tauntDx;
+    const float tauntX = (topStartX - 10.0f * baseScale - tauntW) + g_hud.tauntDx;
     const float tauntY = 8.0f * baseScale + g_hud.tauntDy;
     const Rectangle tauntRc{tauntX, tauntY, tauntW, tauntH};
 
     const float pauseW = 114.0f * baseScale * g_hud.pauseScale;
     const float pauseH = 34.0f * baseScale * g_hud.pauseScale;
-    const float pauseX = (editRect.x + editRect.width + 10.0f * baseScale) + g_hud.pauseDx;
+    const float pauseX = (topStartX + topTotalW + 10.0f * baseScale) + g_hud.pauseDx;
     const float pauseY = 8.0f * baseScale + g_hud.pauseDy;
     const Rectangle pauseRc{pauseX, pauseY, pauseW, pauseH};
 
@@ -1337,23 +1477,25 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                            [](const TouchOwner &o) { return o.kind != OWN_TOP_UI; }),
             g_touchOwners.end());
 
-        // Top edit toolbar (placed cleanly between outer shoulder buttons)
+        // Top edit toolbar (5 pills: RESET ELEM | -TAM | +TAM | OPAC | [✓ LISTO])
         const float tbY = 48.0f * baseScale;
-        const float bw = 112.0f * baseScale;
+        const float bw = 104.0f * baseScale;
         const float bh = 38.0f * baseScale;
-        const float gap = 10.0f * baseScale;
-        const float totalW = bw * 4.0f + gap * 3.0f;
+        const float gap = 8.0f * baseScale;
+        const float totalW = bw * 5.0f + gap * 4.0f;
         const float startX = sw * 0.5f - totalW * 0.5f;
 
         const Rectangle resetRc{startX, tbY, bw, bh};
         const Rectangle scaleMinusRc{startX + (bw + gap), tbY, bw, bh};
         const Rectangle scalePlusRc{startX + (bw + gap) * 2.0f, tbY, bw, bh};
         const Rectangle opacRc{startX + (bw + gap) * 3.0f, tbY, bw, bh};
+        const Rectangle doneRc{startX + (bw + gap) * 4.0f, tbY, bw, bh};
 
         bool hitReset = false;
         bool hitScaleM = false;
         bool hitScaleP = false;
         bool hitOpac = false;
+        bool hitDone = false;
         for (int t = 0; t < touchCount; ++t)
         {
             const int tid = GetTouchPointId(t);
@@ -1367,6 +1509,7 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                 else if (ow->sub == -4 && CheckCollisionPointRec(p, scaleMinusRc)) hitScaleM = true;
                 else if (ow->sub == -5 && CheckCollisionPointRec(p, scalePlusRc)) hitScaleP = true;
                 else if (ow->sub == -6 && CheckCollisionPointRec(p, opacRc)) hitOpac = true;
+                else if (ow->sub == -8 && CheckCollisionPointRec(p, doneRc)) hitDone = true;
                 continue;
             }
             if (!ow)
@@ -1391,10 +1534,15 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                     g_touchOwners.push_back({tid, OWN_TOP_UI, -6, p});
                     hitOpac = true;
                 }
+                else if (CheckCollisionPointRec(p, doneRc))
+                {
+                    g_touchOwners.push_back({tid, OWN_TOP_UI, -8, p});
+                    hitDone = true;
+                }
             }
         }
 
-        static bool prevHitM = false, prevHitP = false, prevHitO = false, prevReset = false;
+        static bool prevHitM = false, prevHitP = false, prevHitO = false, prevReset = false, prevDone = false;
         static double holdStartM = 0.0, lastRepM = 0.0;
         static double holdStartP = 0.0, lastRepP = 0.0;
         const double nowSec = GetTime();
@@ -1417,7 +1565,8 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             if (doStep)
             {
                 float *s = elemScalePtr(g_selectedElement);
-                *s = std::max(0.50f, *s - 0.05f);
+                const float minS = (g_selectedElement >= ELEM_TOP_MENU) ? 0.65f : 0.50f;
+                *s = std::max(minS, *s - 0.05f);
             }
         }
         if (hitScaleP)
@@ -1437,7 +1586,8 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             if (doStep)
             {
                 float *s = elemScalePtr(g_selectedElement);
-                *s = std::min(2.00f, *s + 0.05f);
+                const float maxS = (g_selectedElement >= ELEM_TOP_MENU) ? 1.80f : 2.00f;
+                *s = std::min(maxS, *s + 0.05f);
             }
         }
         if (hitOpac && !prevHitO)
@@ -1445,23 +1595,31 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             g_hud.opacity += 0.15f;
             if (g_hud.opacity > 1.01f) g_hud.opacity = 0.40f;
         }
-        prevReset = hitReset; prevHitM = hitScaleM; prevHitP = hitScaleP; prevHitO = hitOpac;
+        if (hitDone && !prevDone)
+        {
+            g_editMode = false;
+            g_dragTouchId = -1;
+            g_draggedElement = -1;
+            saveHudLayout();
+        }
+        prevReset = hitReset; prevHitM = hitScaleM; prevHitP = hitScaleP; prevHitO = hitOpac; prevDone = hitDone;
 
         const int efs = std::max(9, static_cast<int>(12 * baseScale));
-        auto drawToolBtn = [&](Rectangle rc, const char *txt, Color col, bool pr) {
-            DrawRectangleRounded(rc, 0.4f, 6, pr ? Color{230, 60, 50, 220} : Color{30, 25, 25, 200});
+        auto drawToolBtn = [&](Rectangle rc, const char *txt, Color fill, Color col, bool pr) {
+            DrawRectangleRounded(rc, 0.4f, 6, pr ? Color{230, 80, 60, 230} : fill);
             DrawRectangleRoundedLinesEx(rc, 0.4f, 6, std::max(1.0f, 1.5f * baseScale), col);
             drawLabel(txt, rc.x + rc.width * 0.5f, rc.y + (rc.height - efs) * 0.5f, efs, WHITE);
         };
 
-        drawToolBtn(resetRc, hs.resetElem, Color{235, 80, 70, 255}, hitReset);
+        drawToolBtn(resetRc, hs.resetElem, Color{42, 24, 24, 215}, Color{235, 80, 70, 255}, hitReset);
         char szBuf[32];
         std::snprintf(szBuf, sizeof(szBuf), hs.sizeMinusFmt, *elemScalePtr(g_selectedElement) * 100.0f);
-        drawToolBtn(scaleMinusRc, szBuf, Color{212, 163, 89, 255}, hitScaleM);
-        drawToolBtn(scalePlusRc, hs.sizePlus, Color{212, 163, 89, 255}, hitScaleP);
+        drawToolBtn(scaleMinusRc, szBuf, Color{32, 26, 22, 215}, Color{212, 163, 89, 255}, hitScaleM);
+        drawToolBtn(scalePlusRc, hs.sizePlus, Color{32, 26, 22, 215}, Color{212, 163, 89, 255}, hitScaleP);
         char opBuf[32];
         std::snprintf(opBuf, sizeof(opBuf), hs.opacFmt, g_hud.opacity * 100.0f);
-        drawToolBtn(opacRc, opBuf, Color{100, 200, 255, 255}, hitOpac);
+        drawToolBtn(opacRc, opBuf, Color{24, 30, 38, 215}, Color{100, 200, 255, 255}, hitOpac);
+        drawToolBtn(doneRc, hs.doneBtn, Color{22, 92, 46, 235}, Color{90, 255, 145, 255}, hitDone);
 
         // Selected element banner below toolbar
         char selBanner[144];
@@ -1474,10 +1632,13 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         const int ifs = std::max(9, static_cast<int>(12 * baseScale));
         drawLabel(hs.editHint, sw * 0.5f, sh - 28.0f * baseScale, ifs, Color{255, 225, 120, 250});
 
-        // Bounding targets for selection & dragging
+        // Bounding targets for selection & dragging (including independent Top Buttons)
         const float pad = 6.0f * baseScale;
         const Rectangle tauntHitRc{tauntRc.x - pad, tauntRc.y - pad, tauntRc.width + 2.0f * pad, tauntRc.height + 2.0f * pad};
         const Rectangle pauseHitRc{pauseRc.x - pad, pauseRc.y - pad, pauseRc.width + 2.0f * pad, pauseRc.height + 2.0f * pad};
+        const Rectangle menuHitRc{launcherRect.x - pad, launcherRect.y - pad, launcherRect.width + 2.0f * pad, launcherRect.height + 2.0f * pad};
+        const Rectangle hideHitRc{toggleRect.x - pad, toggleRect.y - pad, toggleRect.width + 2.0f * pad, toggleRect.height + 2.0f * pad};
+        const Rectangle editHitRc{editRect.x - pad, editRect.y - pad, editRect.width + 2.0f * pad, editRect.height + 2.0f * pad};
         struct HitTarget
         {
             int id;
@@ -1490,6 +1651,9 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             {ELEM_DPAD, dpadCx, dpadCy, dpadStep * 1.5f, false, {}},
             {ELEM_TAUNT, tauntRc.x + tauntRc.width * 0.5f, tauntRc.y + tauntRc.height * 0.5f, 0.0f, true, tauntHitRc},
             {ELEM_PAUSE, pauseRc.x + pauseRc.width * 0.5f, pauseRc.y + pauseRc.height * 0.5f, 0.0f, true, pauseHitRc},
+            {ELEM_TOP_MENU, launcherRect.x + launcherRect.width * 0.5f, launcherRect.y + launcherRect.height * 0.5f, 0.0f, true, menuHitRc},
+            {ELEM_TOP_HIDE, toggleRect.x + toggleRect.width * 0.5f, toggleRect.y + toggleRect.height * 0.5f, 0.0f, true, hideHitRc},
+            {ELEM_TOP_EDIT, editRect.x + editRect.width * 0.5f, editRect.y + editRect.height * 0.5f, 0.0f, true, editHitRc},
         };
         for (const auto &b : buttons)
             targets.push_back({b.elemId, b.cx, b.cy, b.r * 1.10f, false, {}});
@@ -1519,9 +1683,8 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                 if (findTouchOwner(tid) != nullptr)
                     continue;
                 const Vector2 p = GetTouchPosition(t);
-                if (CheckCollisionPointRec(p, launcherRect) || CheckCollisionPointRec(p, toggleRect) || CheckCollisionPointRec(p, editRect) ||
-                    CheckCollisionPointRec(p, resetRc) || CheckCollisionPointRec(p, scaleMinusRc) ||
-                    CheckCollisionPointRec(p, scalePlusRc) || CheckCollisionPointRec(p, opacRc))
+                if (CheckCollisionPointRec(p, resetRc) || CheckCollisionPointRec(p, scaleMinusRc) ||
+                    CheckCollisionPointRec(p, scalePlusRc) || CheckCollisionPointRec(p, opacRc) || CheckCollisionPointRec(p, doneRc))
                 {
                     continue;
                 }
@@ -1677,10 +1840,10 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                 }
                 else
                 {
-                    if (!it->dragEngaged && std::hypot(p.x - it->startPos.x, p.y - it->startPos.y) >= 12.0f * baseScale)
+                    if (!it->dragEngaged && std::hypot(p.x - it->startPos.x, p.y - it->startPos.y) >= 5.0f * baseScale)
                         it->dragEngaged = true;
                     cameraDragActive = true;
-                    if (it->dragEngaged && jumpDist < 140.0f * baseScale)
+                    if (it->dragEngaged && jumpDist < 240.0f * baseScale)
                     {
                         camDragDx += deltaX;
                         camDragDy += deltaY;
@@ -1912,17 +2075,20 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             }
             else if (!cameraDragActive && touchCamEnabled())
             {
-                // Restrict touch camera rotation strictly to the clean center corridor with generous clearance from all controls
-                const float minCamX = sw * 0.28f;
-                const float maxCamX = sw * 0.72f;
-                const float minCamY = 64.0f * baseScale;
-                const float maxCamY = sh - 48.0f * baseScale;
+                // Generous center-screen camera swipe zone (excludes controls & top buttons with safe buffer)
+                const float minCamX = sw * 0.16f;
+                const float maxCamX = sw * 0.84f;
+                const float minCamY = 52.0f * baseScale;
+                const float maxCamY = sh - 28.0f * baseScale;
                 bool inSafeZone = (p.x >= minCamX && p.x <= maxCamX && p.y >= minCamY && p.y <= maxCamY);
                 if (inSafeZone)
                 {
-                    const float buf = 28.0f * baseScale;
+                    const float buf = 18.0f * baseScale;
                     if (std::hypot(p.x - stickCx, p.y - stickCy) < stickR + buf ||
-                        std::hypot(p.x - dpadCx, p.y - dpadCy) < dpadStep + dpadHalf + buf)
+                        std::hypot(p.x - dpadCx, p.y - dpadCy) < dpadStep + dpadHalf + buf ||
+                        CheckCollisionPointRec(p, launcherRect) || CheckCollisionPointRec(p, toggleRect) ||
+                        CheckCollisionPointRec(p, editRect) || CheckCollisionPointRec(p, tauntRc) ||
+                        CheckCollisionPointRec(p, pauseRc))
                         inSafeZone = false;
                     for (const ActionBtn &b : buttons)
                     {
@@ -1941,15 +2107,13 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             }
         }
 
-        // Convert smooth center-zone swipe delta into DualShock 2 right-stick (rx, ry), clearing orbit's 0.20 radial deadzone proportionally
-        const float dragMag = std::hypot(camDragDx, camDragDy);
-        if (cameraDragActive && dragMag > 1.5f * baseScale)
+        // Feed 1:1 resolution-independent touch deltas directly to Orbital Camera (no right-stick rate cap!)
+        extern void wotmAndroidAddCameraDelta(float dx, float dy);
+        if (cameraDragActive && (camDragDx != 0.0f || camDragDy != 0.0f))
         {
-            const float norm = std::min(1.0f, 0.21f + (dragMag / std::max(1.0f, 36.0f * baseScale)) * 0.79f);
-            const float rnx = (camDragDx / dragMag) * norm;
-            const float rny = (camDragDy / dragMag) * norm;
-            rxByte = static_cast<uint8_t>(std::clamp(int(128.0f + rnx * 127.0f), 0, 255));
-            ryByte = static_cast<uint8_t>(std::clamp(int(128.0f + rny * 127.0f), 0, 255));
+            const float invScale = 1.0f / std::max(0.45f, baseScale);
+            const float sens = touchCamSens();
+            wotmAndroidAddCameraDelta(camDragDx * invScale * sens, camDragDy * invScale * sens);
         }
     }
 

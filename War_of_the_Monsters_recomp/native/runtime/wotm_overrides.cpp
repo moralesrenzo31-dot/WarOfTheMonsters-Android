@@ -80,6 +80,11 @@ void wotmPadSelInstall(PS2Runtime &runtime);   // wotm_padsel.inc: escolha de la
 void wotmLevelSelInstall(PS2Runtime &runtime);   // wotm_levelsel.inc: fases escondidas e RANDOM na selecao de fase
 void wotmMainMenuInstall(PS2Runtime &runtime);   // wotm_mainmenu.inc: menu principal em texto
 void wotmBoot(const char *fmt, ...);   // wotm_live.inc: etapa do boot no log e na tela preta (nada depois do primeiro filme)
+#if defined(__ANDROID__)
+bool ps2AndroidIsPaused();
+#else
+inline bool ps2AndroidIsPaused() { return false; }
+#endif
 
 // Trapacas de debug: a janela (menu F1, wotm_live.inc) escreve, a thread do EE (monsterUpdateCheats) le. Bits em wotm_cheats.h.
 #include "wotm_cheats.h"
@@ -1071,6 +1076,16 @@ namespace
                                               wotm::fn::FadeScreen__5ShellibRUiT3UcUcUcUcUcUc + 0x414u};
     void syncVTapped(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
+#if defined(__ANDROID__)
+        if (ps2AndroidIsPaused())
+        {
+            while (ps2AndroidIsPaused() && !runtime->isStopRequested())
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            g_t1Zero = hostTics();
+            g_frameStartHost = std::chrono::steady_clock::now();
+            g_frameStartVsync = runtime->eeScheduler().currentVSyncTick();
+        }
+#endif
         static uint32_t fadeRa = 0;
         if (ctx->pc == kSceGsSyncV)
         {
@@ -1224,10 +1239,24 @@ namespace
             // quadro pronto (update, hier, particleDraw) e o seguinte ainda nao comecou: o desenho nativo copia a cena aqui
             wotm_split4::trainingHudLate(rdram, ctx, runtime);   // modo treino: HUD do boneco se o update do HUD 0 foi pausado
             wotmCaptureFrame(rdram);
+#if defined(__ANDROID__)
+            bool androidPausedTookFrame = false;
+            if (ps2AndroidIsPaused())
+            {
+                androidPausedTookFrame = true;
+                while (ps2AndroidIsPaused() && !runtime->isStopRequested())
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                g_t1Zero = hostTics();
+                g_frameStartHost = std::chrono::steady_clock::now();
+                g_frameStartVsync = runtime->eeScheduler().currentVSyncTick();
+            }
+#else
+            constexpr bool androidPausedTookFrame = false;
+#endif
             // pausa (F7/F6/F8, wotm_foto.inc): o quadro pronto fica na tela e o seguinte nao comeca. O quadro com parada conta 1 field:
             // o tempo parado nao vira dt (sem isso o updateRate caia ao limite e o jogo dava um passo de 1/30 na volta)
             wotmPauseBlock(runtime);
-            if (wotmPauseTookFrame())
+            if (wotmPauseTookFrame() || androidPausedTookFrame)
                 WRITE32(kFieldCounter, READ32(kFieldCounterAtStart) + 1u);
             else if ((g_nativeTimer || g_wotmFreeSpinPc != 0u) && g_frameStartValid)
             {

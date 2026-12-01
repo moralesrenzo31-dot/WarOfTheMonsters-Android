@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -310,6 +311,42 @@ struct Voice {
         l += (s * volL) >> 15;
         r += (s * volR) >> 15;
     }
+
+#if defined(__ANDROID__)
+    // Fast voice-outer block mixer for mobile CPUs: integer linear interpolation (zero FP Catmull-Rom) and hoisted state checks.
+    void runBlock(s32 *outL, s32 *outR, unsigned n) {
+        if (dead || paused) return;
+        const u32 stepPitch = std::min<u32>(pitch, 0x3fff);
+        const s32 vL = volL, vR = volR;
+        const bool silent = (vL == 0 && vR == 0);
+        for (unsigned i = 0; i < n; ++i) {
+            if (count < 8 && !src.ended) refill();
+            if (count < 2) {
+                if (src.ended) { dead = true; return; }
+            }
+            if (!silent) {
+                const s32 p1 = fifo[size_t((head + 1) & 63)];
+                const s32 p2 = fifo[size_t((head + 2) & 63)];
+                s32 s = p1 + (((p2 - p1) * s32(counter)) >> 12);
+                if (envelope) s = (s * adsr.level) >> 15;
+                outL[i] += (s * vL) >> 15;
+                outR[i] += (s * vR) >> 15;
+            }
+            counter += stepPitch;
+            int steps = int(counter >> 12);
+            counter &= 0xfff;
+            if (steps > 0) {
+                if (steps > count) steps = count;
+                head = (head + steps) & 63;
+                count -= steps;
+            }
+            if (envelope) {
+                adsr.run();
+                if (adsr.phase == Adsr::Stopped) { dead = true; return; }
+            }
+        }
+    }
+#endif
 };
 
 class Engine;
@@ -425,9 +462,38 @@ public:
         return s32(std::max<long long>(0, 0x1f0000ll - static_cast<long long>(used)));
     }
 
+    void setGlobalPause(bool p) { globalPaused_.store(p, std::memory_order_relaxed); }
+    bool isGlobalPaused() const { return globalPaused_.load(std::memory_order_relaxed); }
+
     // Mixagem: frames estereo s16 a 48 kHz (thread de audio)
     void mix(s16 *out, unsigned frames) {
+        if (globalPaused_.load(std::memory_order_relaxed)) {
+            std::memset(out, 0, size_t(frames) * 4u);
+            return;
+        }
         std::lock_guard<std::mutex> g(m_);
+#if defined(__ANDROID__)
+        s32 mixL[kTickSamples];
+        s32 mixR[kTickSamples];
+        unsigned done = 0;
+        while (done < frames) {
+            if (tickPhase_ == 0) tickAll();
+            const unsigned chunk = std::min<unsigned>(frames - done, unsigned(kTickSamples - tickPhase_));
+            std::memset(mixL, 0, chunk * sizeof(s32));
+            std::memset(mixR, 0, chunk * sizeof(s32));
+            for (auto &v : voices_) {
+                if (v && !v->dead && !v->paused) v->runBlock(mixL, mixR, chunk);
+            }
+            s16 *dst = out + size_t(done) * 2u;
+            for (unsigned i = 0; i < chunk; ++i) {
+                dst[2u * i] = s16(std::clamp(mixL[i], -32768, 32767));
+                dst[2u * i + 1u] = s16(std::clamp(mixR[i], -32768, 32767));
+            }
+            tickPhase_ += int(chunk);
+            if (tickPhase_ >= kTickSamples) tickPhase_ = 0;
+            done += chunk;
+        }
+#else
         for (unsigned i = 0; i < frames; ++i) {
             if (tickPhase_ == 0) tickAll();
             tickPhase_ = (tickPhase_ + 1) % kTickSamples;
@@ -436,6 +502,7 @@ public:
             out[2 * i] = s16(std::clamp(l, -32768, 32767));
             out[2 * i + 1] = s16(std::clamp(r, -32768, 32767));
         }
+#endif
         voices_.erase(std::remove_if(voices_.begin(), voices_.end(), [](const std::shared_ptr<Voice> &v) { return v->dead && v.use_count() == 1; }),
                       voices_.end());
     }
@@ -501,6 +568,7 @@ private:
     bool mono_ = false;
     u32 nextHandle_ = 0, nextBank_ = 1, tick_ = 0, rng_ = 0x989u;
     int tickPhase_ = 0;
+    std::atomic<bool> globalPaused_{false};
 };
 
 // ---------------------------------------------------------------- som de banco: executa os grains

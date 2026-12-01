@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -1675,11 +1676,25 @@ public:
     // redesenhados com essa textura projetada. docs/guides/NATIVE.md ("Sombras").
     std::vector<ShadowBlocker> shadows;
 
+    static std::atomic<bool> &noShadowFlag() {
+        static std::atomic<bool> flag{std::getenv("WOTM_NOSHADOW") != nullptr && std::atoi(std::getenv("WOTM_NOSHADOW")) != 0};
+        return flag;
+    }
+    static std::atomic<int> &gsTruncFlag() {
+        static std::atomic<int> flag{(std::getenv("WOTM_GSTRUNC") && std::atoi(std::getenv("WOTM_GSTRUNC")) == 0) ? 0 : 1};
+        return flag;
+    }
+    static void refreshAndroidFlags() {
+        const char *ns = std::getenv("WOTM_NOSHADOW");
+        noShadowFlag().store(ns && *ns && std::atoi(ns) != 0, std::memory_order_relaxed);
+        const char *gt = std::getenv("WOTM_GSTRUNC");
+        gsTruncFlag().store((gt && *gt && std::atoi(gt) == 0) ? 0 : 1, std::memory_order_relaxed);
+    }
+
     // Bloqueadores ativos, como psFindActiveBlockers: sombras ligadas (psSetShadowOnOff), entrada em uso, cs desenhavel e visivel na vista 0
     void collectShadows(const Ram &ram) {
         shadows.clear();
-        static const bool off = std::getenv("WOTM_NOSHADOW") != nullptr;
-        if (off || !ram.u32(addr::psShadowOn)) return;
+        if (noShadowFlag().load(std::memory_order_relaxed) || !ram.u32(addr::psShadowOn)) return;
         for (int i = 0; i < 10; ++i) {
             const uint32_t e = addr::psBlkLst + 0x30 * uint32_t(i);
             const uint32_t cs = ram.u32(e + 0x10);
@@ -1716,6 +1731,21 @@ public:
             std::sort(b.casterNodes.begin(), b.casterNodes.end());
             if (!b.casters.empty()) shadows.push_back(std::move(b));
         }
+#if defined(__ANDROID__)
+        // Cap active projected shadow blockers on mobile (closest to camera kept) so 4-monster brawls don't stall CPU/GPU.
+        const size_t maxBlockers = Particles::halfDensityFx() ? 2u : 4u;
+        if (shadows.size() > maxBlockers) {
+            if (eyeOk_) {
+                auto d2Eye = [&](const ShadowBlocker &b) {
+                    const float dx = b.origin[0] - eye_[0], dy = b.origin[1] - eye_[1], dz = b.origin[2] - eye_[2];
+                    return dx * dx + dy * dy + dz * dz;
+                };
+                std::stable_sort(shadows.begin(), shadows.end(),
+                                 [&](const ShadowBlocker &a, const ShadowBlocker &b) { return d2Eye(a) < d2Eye(b); });
+            }
+            shadows.resize(maxBlockers);
+        }
+#endif
     }
 
     // Desenha as sombras sobre os objetos ja desenhados (depois dos opacos, antes dos translucidos).
@@ -1740,6 +1770,92 @@ public:
         rlDisableDepthMask();
         rlDisableBackfaceCulling();
         rlSetBlendMode(BLEND_ALPHA);
+#if defined(__ANDROID__)
+        static const bool noStream = std::getenv("WOTM_NOVTXSTREAM") != nullptr;
+        const bool useStream = !noStream && vs_.ok();
+        if (useStream) {
+            // Default rlgl shader (0u) has zero discard/fog/GS ALU and blends black coverage alpha cleanly in a single VtxStream flush.
+            vs_.setShader(0u, nullptr);
+            for (size_t k = 0; k < shadows.size(); ++k) {
+                const ShadowBlocker &b = shadows[k];
+                unsigned tex = 0;
+                {
+                    ProfScope ps(DrawProf::ShadowTex);
+                    tex = shadowTexture(ram, k, b, R, U);
+                }
+                if (!tex) continue;
+                const float E = b.extent;
+                if (!(E > 1e-3f)) continue;
+                const float invE = 1.f / E;
+                auto lightUV = [&](const float p[3], float &u, float &v, float &h) {
+                    const float d0 = p[0] - b.origin[0], d1 = p[1] - b.origin[1], d2 = p[2] - b.origin[2];
+                    u = (d0 * R[0] + d1 * R[1] + d2 * R[2]) * invE;
+                    v = (d0 * U[0] + d1 * U[1] + d2 * U[2]) * invE;
+                    h = (d0 * L[0] + d1 * L[1] + d2 * L[2]) * invE;
+                };
+                bool began = false;
+                for (const DrawItem &it : items) {
+                    if (it.animPkt) continue;   // animated characters never act as static terrain shadow receivers
+                    if (it.cs != b.shadowCs) continue;
+                    if (ram.u16(it.node + 0xC) & 0x260) continue;
+                    if (std::binary_search(b.casterNodes.begin(), b.casterNodes.end(), it.node)) continue;
+                    float c[3];
+                    xform(it.m, ram.f32(it.node + 0x10), ram.f32(it.node + 0x14), ram.f32(it.node + 0x18), c);
+                    const float rad = std::fabs(ram.f32(it.node + 0x1C));
+                    float u, v, h;
+                    lightUV(c, u, v, h);
+                    const float rr = rad * invE;
+                    if (!(std::isfinite(u) && std::isfinite(rr)) || u * u + v * v > (1.5f + rr) * (1.5f + rr) || h - rr > 0.5f) continue;
+                    const MeshData *md = mesh(ram, it.node);
+                    if (!md || !md->valid || md->skinned || md->tris.empty()) continue;
+                    const float fz = ram.f32(it.node + 0x28);
+                    const bool fudge = it.cs != 0 && eyeOk_ && fz > 0.5f && fz < 2.f && fz != 1.f;
+                    const float invFz = fudge ? (1.f / fz) : 1.f;
+                    // Hoist shadow-pull vector once per receiver object instead of sqrt() per vertex.
+                    float pull[3] = {0.f, 0.f, 0.f};
+                    if (eyeOk_) {
+                        const float dx = eye_[0] - c[0], dy = eye_[1] - c[1], dz = eye_[2] - c[2];
+                        const float dl = std::sqrt(dx * dx + dy * dy + dz * dz);
+                        if (dl > 1e-3f) {
+                            const float s = std::min(kShadowPullMax, dl * kShadowPull) / dl;
+                            pull[0] = dx * s; pull[1] = dy * s; pull[2] = dz * s;
+                        }
+                    }
+                    const auto &t = md->tris;
+                    for (size_t ti = 0; ti + 2 < t.size(); ti += 3) {
+                        float p[3][3], tu[3], tv[3], th[3];
+                        for (int i = 0; i < 3; ++i) {
+                            xform(it.m, t[ti + i].x, t[ti + i].y, t[ti + i].z, p[i]);
+                            lightUV(p[i], tu[i], tv[i], th[i]);
+                        }
+                        if ((tu[0] < -1.f && tu[1] < -1.f && tu[2] < -1.f) || (tu[0] > 1.f && tu[1] > 1.f && tu[2] > 1.f) ||
+                            (tv[0] < -1.f && tv[1] < -1.f && tv[2] < -1.f) || (tv[0] > 1.f && tv[1] > 1.f && tv[2] > 1.f) ||
+                            (th[0] > 0.5f && th[1] > 0.5f && th[2] > 0.5f))
+                            continue;
+                        if (!began) { vs_.begin(RL_TRIANGLES, tex); began = true; }
+                        for (int i = 0; i < 3; ++i) {
+                            const float fade = th[i] < 0.15f ? 1.f : std::max(0.f, 1.f - (th[i] - 0.15f) * (1.f / 0.35f));
+                            float q0 = p[i][0], q1 = p[i][1], q2 = p[i][2];
+                            if (fudge) {
+                                q0 = eye_[0] + (q0 - eye_[0]) * invFz;
+                                q1 = eye_[1] + (q1 - eye_[1]) * invFz;
+                                q2 = eye_[2] + (q2 - eye_[2]) * invFz;
+                            }
+                            vs_.color(255, 255, 255, uint8_t(255.f * inten * fade));
+                            vs_.texcoord(tu[i] * 0.5f + 0.5f, tv[i] * 0.5f + 0.5f);
+                            vs_.vertex(q0 + pull[0], q1 + pull[1], q2 + pull[2]);
+                        }
+                    }
+                }
+            }
+            if (!vs_.empty()) vs_.flush();
+            if (alphaShader_.id > 0) vs_.setShader(alphaShader_.id, alphaShader_.locs);
+            rlSetTexture(0);
+            rlEnableDepthMask();
+            rlEnableBackfaceCulling();
+            return;
+        }
+#endif
         for (size_t k = 0; k < shadows.size(); ++k) {
             const ShadowBlocker &b = shadows[k];
             static const bool shadowLog = std::getenv("WOTM_SHADOWLOG") != nullptr;   // uma vez: getenv e lento no Windows
@@ -3434,51 +3550,105 @@ public:
                 "precision highp float;\n"
                 "attribute vec3 vertexPosition; attribute vec2 vertexTexCoord; attribute vec3 vertexNormal; attribute vec4 vertexColor;\n"
                 "uniform mat4 mvp; uniform vec3 fogEye; uniform vec4 fogRow3; uniform vec3 fogParams;\n"
-                "varying vec2 fragTexCoord; varying vec4 fragColor; varying float fragFog; varying float fragGsA; varying float fragPm; varying float fragMode; varying float fragFge;\n"
+                "varying highp vec2 fragTexCoord; varying mediump vec4 fragColor; varying mediump float fragFog; varying mediump float fragGsA; varying mediump float fragPm; varying mediump float fragMode; varying mediump float fragFge;\n"
                 "void main() {\n"
                 "  fragTexCoord = vertexTexCoord; fragColor = vertexColor;\n"
                 "  float burn = 0.0, fl = 0.0;\n"
                 "  if (vertexNormal.y > 1e-6) { burn = vertexNormal.x / vertexNormal.y; fl = floor(vertexNormal.z / vertexNormal.y + 0.5); }\n"
-                "  fragGsA = mod(floor(fl / 2.0), 2.0) > 0.5 ? 1.0 : 0.0;\n"
-                "  fragPm = mod(floor(fl / 4.0), 2.0) > 0.5 ? 1.0 : 0.0;\n"
-                "  fragMode = floor(fl / 8.0);\n"
+                "  fragGsA = mod(floor(fl * 0.5), 2.0) > 0.5 ? 1.0 : 0.0;\n"
+                "  fragPm = mod(floor(fl * 0.25), 2.0) > 0.5 ? 1.0 : 0.0;\n"
+                "  fragMode = floor(fl * 0.125);\n"
                 "  fragFge = mod(fl, 2.0) > 0.5 ? 1.0 : 0.0;\n"
                 "  float w = dot(fogRow3.xyz, vertexPosition - fogEye) + fogRow3.w;\n"
                 "  float f = 255.0;\n"
-                "  if (mod(fl, 2.0) > 0.5 && w > 0.001) f = clamp(burn + fogParams.x + fogParams.z / w, 0.0, fogParams.y);\n"
-                "  fragFog = f / 255.0;\n"
+                "  if (fragFge > 0.5 && w > 0.001) f = clamp(burn + fogParams.x + fogParams.z / w, 0.0, fogParams.y);\n"
+                "  fragFog = f * (1.0 / 255.0);\n"
                 "  gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
                 "}\n";
             static const char *fs =
                 "#version 100\n"
-                "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
-                "precision highp float;\n"
-                "#else\n"
                 "precision mediump float;\n"
-                "#endif\n"
-                "varying vec2 fragTexCoord; varying vec4 fragColor; varying float fragFog; varying float fragGsA; varying float fragPm; varying float fragMode; varying float fragFge;\n"
-                "uniform sampler2D texture0; uniform vec4 colDiffuse; uniform vec3 fogColor; uniform float fogSplit; uniform float alphaRef; uniform float gsTrunc;\n"
-                "void main() { vec4 t = texture2D(texture0, fragTexCoord) * fragColor * colDiffuse;\n"
+                "varying highp vec2 fragTexCoord; varying vec4 fragColor; varying float fragFog; varying float fragGsA; varying float fragPm; varying float fragMode; varying float fragFge;\n"
+                "uniform sampler2D texture0; uniform vec4 colDiffuse; uniform vec3 fogColor; uniform float alphaRef; uniform float gsTrunc;\n"
+                "void main() {\n"
+                "  vec4 tex = texture2D(texture0, fragTexCoord);\n"
+                "  vec4 cvCol = fragColor * colDiffuse;\n"
+                "  vec4 t = tex * cvCol;\n"
                 "  float as = t.a;\n"
-                "  if (fragGsA > 0.5 && gsTrunc > 0.5) {\n"
-                "    vec4 tx = floor(texture2D(texture0, fragTexCoord) * 255.0 + 0.5);\n"
-                "    vec4 cv = floor(fragColor * colDiffuse * 255.0 + 0.001);\n"
-                "    t.rgb = min(floor(tx.rgb * cv.rgb / 128.0), vec3(255.0)) / 255.0;\n"
-                "    as = min(floor(tx.a * cv.a / 128.0), 255.0) / 128.0; t.a = min(as, 1.0);\n"
-                "  } else if (fragGsA > 0.5) { t.rgb = min(t.rgb * 1.9922, vec3(1.0)); as = min(t.a * 3.9690, 1.9922); t.a = min(as, 1.0); }\n"
+                "  if (fragGsA > 0.5) {\n"
+                "    if (gsTrunc > 0.5) {\n"
+                "      vec4 tx = floor(tex * 255.0 + 0.5);\n"
+                "      vec4 cv = floor(cvCol * 255.0 + 0.001);\n"
+                "      t.rgb = min(floor(tx.rgb * cv.rgb * (1.0 / 128.0)), vec3(255.0)) * (1.0 / 255.0);\n"
+                "      as = min(floor(tx.a * cv.a * (1.0 / 128.0)), 255.0) * (1.0 / 128.0); t.a = min(as, 1.0);\n"
+                "    } else {\n"
+                "      t.rgb = min(t.rgb * 1.9922, vec3(1.0)); as = min(t.a * 3.9690, 1.9922); t.a = min(as, 1.0);\n"
+                "    }\n"
+                "  }\n"
                 "  if (as * 128.0 <= alphaRef) discard;\n"
-                "  if (fragMode > 1.5 && fragMode < 2.5) { gl_FragColor = vec4(1.0); return; }\n"
-                "  if (fragMode > 4.5) { gl_FragColor = as > 1.0 ? vec4(vec3(as - 1.0), 1.0) : vec4(0.0); return; }\n"
-                "  if (fragMode > 3.5 && as <= 1.0) discard;\n"
-                "  if (fogSplit < -1.5) { gl_FragColor = vec4(vec3(1.0 - fragFog), 1.0); return; }\n"
-                "  float f = gl_FragCoord.x < fogSplit ? 1.0 : fragFog;\n"
-                "  vec3 c = mix(fogColor, t.rgb, f);\n"
-                "  if (fragGsA > 0.5 && gsTrunc > 0.5 && fragFge > 0.5 && gl_FragCoord.x >= fogSplit) {\n"
-                "    float F = floor(f * 255.0 + 0.001);\n"
-                "    c = (floor(F * floor(t.rgb * 255.0 + 0.5) / 256.0) + floor((255.0 - F) * floor(fogColor * 255.0 + 0.5) / 256.0)) / 255.0;\n"
+                "  if (fragMode > 0.5) {\n"
+                "    if (fragMode > 1.5 && fragMode < 2.5) { gl_FragColor = vec4(1.0); return; }\n"
+                "    if (fragMode > 4.5) { gl_FragColor = as > 1.0 ? vec4(vec3(as - 1.0), 1.0) : vec4(0.0); return; }\n"
+                "    if (fragMode > 3.5 && as <= 1.0) discard;\n"
+                "  }\n"
+                "  vec3 c = mix(fogColor, t.rgb, fragFog);\n"
+                "  if (fragGsA > 0.5 && gsTrunc > 0.5 && fragFge > 0.5) {\n"
+                "    float F = floor(fragFog * 255.0 + 0.001);\n"
+                "    c = (floor(F * floor(t.rgb * 255.0 + 0.5) * (1.0 / 256.0)) + floor((255.0 - F) * floor(fogColor * 255.0 + 0.5) * (1.0 / 256.0))) * (1.0 / 255.0);\n"
                 "  }\n"
                 "  gl_FragColor = fragPm > 0.5 ? vec4(c * as, 1.0) : fragMode > 3.5 ? vec4(c, 1.0 - 1.0 / as)\n"
-                "             : fragMode > 2.5 ? vec4(c, as > 1.0 ? 0.0 : as) : vec4(c, fragMode > 0.5 ? as * 0.5 : t.a); }\n";
+                "             : fragMode > 2.5 ? vec4(c, as > 1.0 ? 0.0 : as) : vec4(c, fragMode > 0.5 ? as * 0.5 : t.a);\n"
+                "}\n";
+            // Fast no-discard opaque shader for world buildings, ground, sky & solid geometry: restores Adreno/Mali Early-Z & LRZ culling!
+            static const char *vsOp =
+                "#version 100\n"
+                "precision highp float;\n"
+                "attribute vec3 vertexPosition; attribute vec2 vertexTexCoord; attribute vec3 vertexNormal; attribute vec4 vertexColor;\n"
+                "uniform mat4 mvp; uniform vec3 fogEye; uniform vec4 fogRow3; uniform vec3 fogParams;\n"
+                "varying highp vec2 fragTexCoord; varying mediump vec4 fragColor; varying mediump float fragFog; varying mediump float fragGsA; varying mediump float fragFge;\n"
+                "void main() {\n"
+                "  fragTexCoord = vertexTexCoord; fragColor = vertexColor;\n"
+                "  float burn = 0.0, fl = 0.0;\n"
+                "  if (vertexNormal.y > 1e-6) { burn = vertexNormal.x / vertexNormal.y; fl = floor(vertexNormal.z / vertexNormal.y + 0.5); }\n"
+                "  fragGsA = mod(floor(fl * 0.5), 2.0) > 0.5 ? 1.0 : 0.0;\n"
+                "  fragFge = mod(fl, 2.0) > 0.5 ? 1.0 : 0.0;\n"
+                "  float w = dot(fogRow3.xyz, vertexPosition - fogEye) + fogRow3.w;\n"
+                "  float f = 255.0;\n"
+                "  if (fragFge > 0.5 && w > 0.001) f = clamp(burn + fogParams.x + fogParams.z / w, 0.0, fogParams.y);\n"
+                "  fragFog = f * (1.0 / 255.0);\n"
+                "  gl_Position = mvp * vec4(vertexPosition, 1.0);\n"
+                "}\n";
+            static const char *fsOp =
+                "#version 100\n"
+                "precision mediump float;\n"
+                "varying highp vec2 fragTexCoord; varying vec4 fragColor; varying float fragFog; varying float fragGsA; varying float fragFge;\n"
+                "uniform sampler2D texture0; uniform vec4 colDiffuse; uniform vec3 fogColor; uniform float gsTrunc;\n"
+                "void main() {\n"
+                "  vec3 texRgb = texture2D(texture0, fragTexCoord).rgb;\n"
+                "  vec3 cvRgb = fragColor.rgb * colDiffuse.rgb;\n"
+                "  vec3 rgb = texRgb * cvRgb;\n"
+                "  if (fragGsA > 0.5) {\n"
+                "    if (gsTrunc > 0.5) {\n"
+                "      rgb = min(floor(floor(texRgb * 255.0 + 0.5) * floor(cvRgb * 255.0 + 0.001) * (1.0 / 128.0)), vec3(255.0)) * (1.0 / 255.0);\n"
+                "    } else {\n"
+                "      rgb = min(rgb * 1.9922, vec3(1.0));\n"
+                "    }\n"
+                "  }\n"
+                "  vec3 c = mix(fogColor, rgb, fragFog);\n"
+                "  if (fragGsA > 0.5 && gsTrunc > 0.5 && fragFge > 0.5) {\n"
+                "    float F = floor(fragFog * 255.0 + 0.001);\n"
+                "    c = (floor(F * floor(rgb * 255.0 + 0.5) * (1.0 / 256.0)) + floor((255.0 - F) * floor(fogColor * 255.0 + 0.5) * (1.0 / 256.0))) * (1.0 / 255.0);\n"
+                "  }\n"
+                "  gl_FragColor = vec4(c, 1.0);\n"
+                "}\n";
+            opaqueShader_ = LoadShaderFromMemory(vsOp, fsOp);
+            if (opaqueShader_.id > 0) {
+                opaqueFogLoc_[0] = GetShaderLocation(opaqueShader_, "fogEye");
+                opaqueFogLoc_[1] = GetShaderLocation(opaqueShader_, "fogRow3");
+                opaqueFogLoc_[2] = GetShaderLocation(opaqueShader_, "fogParams");
+                opaqueFogLoc_[3] = GetShaderLocation(opaqueShader_, "fogColor");
+                opaqueGsTruncLoc_ = GetShaderLocation(opaqueShader_, "gsTrunc");
+            }
 #else
             static const char *vs =
                 "#version 330\n"
@@ -3547,19 +3717,31 @@ public:
             setAlphaRef(kGsAlphaRef);
             // contas inteiras do GS no shader (modulacao, Gouraud, neblina), ligado por padrao: o chao do VEGAS no PCSX2 software sai
             // 2 niveis abaixo do float; WOTM_GSTRUNC=0 volta ao float
-            const int gsTruncLoc = GetShaderLocation(alphaShader_, "gsTrunc");
-            const float gsTrunc = (std::getenv("WOTM_GSTRUNC") && std::atoi(std::getenv("WOTM_GSTRUNC")) == 0) ? 0.0f : 1.0f;
-            if (gsTruncLoc >= 0) SetShaderValue(alphaShader_, gsTruncLoc, &gsTrunc, SHADER_UNIFORM_FLOAT);
+            alphaGsTruncLoc_ = GetShaderLocation(alphaShader_, "gsTrunc");
+            appliedGsTrunc_ = -1.f;
         }
         const bool useShader = !wire && alphaShader_.id > 0;
         if (useShader) {
             float row3[4];
             for (int k = 0; k < 4; ++k) row3[k] = ram.f32(viewW2S() + 48 + 4 * k);
             const float params[3] = {fog_.fa, fog_.maxVal, fog_.fb};
+            const float wantTrunc = gsTruncFlag().load(std::memory_order_relaxed) ? 1.0f : 0.0f;
+            const bool truncChanged = (wantTrunc != appliedGsTrunc_);
+            if (truncChanged) {
+                appliedGsTrunc_ = wantTrunc;
+                if (alphaGsTruncLoc_ >= 0) SetShaderValue(alphaShader_, alphaGsTruncLoc_, &wantTrunc, SHADER_UNIFORM_FLOAT);
+                if (opaqueShader_.id > 0 && opaqueGsTruncLoc_ >= 0) SetShaderValue(opaqueShader_, opaqueGsTruncLoc_, &wantTrunc, SHADER_UNIFORM_FLOAT);
+            }
             if (fogLoc_[0] >= 0) SetShaderValue(alphaShader_, fogLoc_[0], eye_, SHADER_UNIFORM_VEC3);
             if (fogLoc_[1] >= 0) SetShaderValue(alphaShader_, fogLoc_[1], row3, SHADER_UNIFORM_VEC4);
             if (fogLoc_[2] >= 0) SetShaderValue(alphaShader_, fogLoc_[2], params, SHADER_UNIFORM_VEC3);
             if (fogLoc_[3] >= 0) SetShaderValue(alphaShader_, fogLoc_[3], fog_.col, SHADER_UNIFORM_VEC3);
+            if (opaqueShader_.id > 0) {
+                if (opaqueFogLoc_[0] >= 0) SetShaderValue(opaqueShader_, opaqueFogLoc_[0], eye_, SHADER_UNIFORM_VEC3);
+                if (opaqueFogLoc_[1] >= 0) SetShaderValue(opaqueShader_, opaqueFogLoc_[1], row3, SHADER_UNIFORM_VEC4);
+                if (opaqueFogLoc_[2] >= 0) SetShaderValue(opaqueShader_, opaqueFogLoc_[2], params, SHADER_UNIFORM_VEC3);
+                if (opaqueFogLoc_[3] >= 0) SetShaderValue(opaqueShader_, opaqueFogLoc_[3], fog_.col, SHADER_UNIFORM_VEC3);
+            }
             // diagnostico: WOTM_FOGSPLIT=1 tira a neblina da metade esquerda da tela (comparacao no mesmo quadro); =2 desenha a mascara
             // da neblina (branco = so FOGCOL) e imprime os parametros a cada ~2 s
             static const int split = std::getenv("WOTM_FOGSPLIT") ? std::atoi(std::getenv("WOTM_FOGSPLIT")) : 0;
@@ -3932,6 +4114,7 @@ public:
         uint8_t curItBlend = 0;
         int16_t curItRef = 0;   // estado do item do lote aberto (passe da travessia: lote so com o mesmo estado)
         bool curItZ = false, curItAbe = false;
+        bool curOpaqueShader = false;   // VtxStream ligado no opaqueShader_ (sem discard: restaura Early-Z/LRZ no Android)
         // Vertices pelo VtxStream (o mesmo que o rlgl mandaria, sem as quatro chamadas por vertice); o arame e WOTM_NOVTXSTREAM=1
         // usam o modo imediato do rlgl. No stream, um lote novo que so troca a textura vira outro comando da mesma subida; a fila e
         // descarregada so antes de uma mudanca de estado do GL (mistura, teste de alfa, mascara de Z, CLAMP), que vale na descarga.
@@ -4029,9 +4212,11 @@ public:
             const uint32_t slot = o.slot & ~kSlotPass;
             const bool multi = md->slotMask & (md->slotMask - 1);   // mais de um slot usado
             const bool envClamp = it.env == 1 && !wire;   // mapa de ambiente comum: CLAMP_1 = 5 (as texturas de objeto repetem)
+            // No Android, malhas opacas sem teste de alfa (it.aref < 0) e sem blending (!md->abe) usam opaqueShader_ (sem discard -> Early-Z/LRZ).
+            const bool useOpaque = stream && opaqueShader_.id > 0 && !wire && passK == 0 && !md->abe && it.aref < 0;
             // na travessia o lote continua so com a mesma textura e o mesmo estado do GS (mistura, teste de alfa, ZMSK)
             const bool travState = trav && open && (it.blend != curItBlend || it.aref != curItRef || it.zmsk != curItZ || md->abe != curItAbe);
-            if (o.key != cur || !open || far2near || travState || envClamp != curClamp || passK != curPass) {
+            if (o.key != cur || !open || far2near || travState || envClamp != curClamp || passK != curPass || useOpaque != curOpaqueShader) {
                 curItBlend = it.blend; curItRef = it.aref; curItZ = it.zmsk; curItAbe = md->abe;
                 if (open && !stream) {   // um lote por textura (evita o alinhamento automatico do rlgl)
                     ProfScope ps(DrawProf::Flush);
@@ -4044,6 +4229,11 @@ public:
                     glState([t] { rlTextureParameters(t, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_REPEAT); rlTextureParameters(t, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_REPEAT); });
                     clampedId = 0;
                 }
+                if (useOpaque != curOpaqueShader) {
+                    curOpaqueShader = useOpaque;
+                    if (useOpaque) vs_.setShader(opaqueShader_.id, opaqueShader_.locs);
+                    else vs_.setShader(alphaShader_.id, alphaShader_.locs);
+                }
                 if (!wire && dbl) { glState([] { gsBlendDouble(); }); curBlend = kBlendDouble; curPremul = false; }
                 else if (!wire && passK == kSlotOver1) { glState([] { gsBlendOver1(); }); curBlend = kBlendDouble; curPremul = false; }
                 else if (!wire && passK == kSlotOver2) { glState([] { gsBlendOver2(); }); curBlend = kBlendDouble; curPremul = false; }
@@ -4054,7 +4244,7 @@ public:
                     setBlend(md->abe && !idcOpaque ? it.blend : kGsNoAbe);
                 }
                 curPass = passK;
-                if (!wire) setRef(it.aref);
+                if (!wire && !useOpaque) setRef(it.aref);
                 // passe translucido: grava profundidade como o GS, a menos que o GROUP ligue o ZMSK (o chamador volta a mascara ao fim)
                 if (far2near || trav) setZm(!it.zmsk);
                 cur = o.key;
@@ -4150,8 +4340,8 @@ public:
             const float fz = ram.f32(it.node + 0x28);
             const bool fudge = !wire && eyeOk_ && fz > 0.5f && fz < 2.f && fz != 1.f;
             const float fzScale = 1.f / fz;   // zBufferFudge > 1 = mais perto (no raio do olho)
-            float rowLen[3];   // linhas da matriz da luz (vertexRgb), uma vez por item
-            rowLengths(pm ? skinM : it.m, rowLen);
+            float invRowLen[3];   // inverso do comprimento das linhas da matriz da luz (vertexRgb), uma vez por item
+            invRowLengths(pm ? skinM : it.m, invRowLen);
             {   // diagnostico: WOTM_SKINBOX=1 imprime a caixa (mundo) dos vertices skinned de cada no, por osso x
                 static const bool sb = std::getenv("WOTM_SKINBOX") != nullptr;
                 if (sb && pm && md->skinned && !wire) {
@@ -4178,7 +4368,7 @@ public:
                 envV = envView(ram, W, eye_);
             }
             if (!md->sprites.empty() && !sprView.ok) sprView = SpriteView::make(ram, eye_);
-            EmitIn in{&it, md, slot, multi, pm, skinM, fudge, fzScale, {rowLen[0], rowLen[1], rowLen[2]}, ol, fade, fogBurn, tid, gsA,
+            EmitIn in{&it, md, slot, multi, pm, skinM, fudge, fzScale, {invRowLen[0], invRowLen[1], invRowLen[2]}, ol, fade, fogBurn, tid, gsA,
                       forceOpaque, curPremul, curMode, wire};
             // Geometria parada (sem ossos, mapa de ambiente, zBufferFudge nem sprites; a mesma chave de um redesenho
             // anterior): os vertices ficam na arena da GPU e as vistas e quadros seguintes so desenham a faixa (residentDraw)
@@ -4219,6 +4409,7 @@ public:
             if (stream) flushStream();
             else { rlEnd(); rlDrawRenderBatchActive(); }
         }
+        if (curOpaqueShader && alphaShader_.id > 0) vs_.setShader(alphaShader_.id, alphaShader_.locs);
         if (clampedId) { rlTextureParameters(clampedId, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_REPEAT); rlTextureParameters(clampedId, RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_REPEAT); }
         rlNormal3f(0.f, 0.f, 0.f);   // o que vier depois (sombras, particulas) sai sem neblina
         setBlend(kGsAlphaNormal);
@@ -4515,9 +4706,13 @@ private:
     float shadowLodD2_ = -1.f;   // >= 0: travessia de uma sombra (collectShadows): LOD por esta distancia ao quadrado e sem o corte da vista
     uint32_t destrHist_[8] = {};   // diagnostico (WOTM_DESTRSTAT): destrutiveis por estado atual
     Shader alphaShader_{};
+    Shader opaqueShader_{};
     VtxStream vs_;   // vertices do drawList sem o modo imediato do rlgl (wotm_fx.hpp)
     int alphaRefLoc_ = -1;   // uniform do teste de alfa (DrawItem::aref) no alphaShader_
     int fogLoc_[5] = {-1, -1, -1, -1, -1};   // uniforms da neblina no alphaShader_: fogEye, fogRow3, fogParams, fogColor, fogSplit
+    int opaqueFogLoc_[4] = {-1, -1, -1, -1}; // uniforms da neblina no opaqueShader_ (Android Early-Z)
+    int alphaGsTruncLoc_ = -1, opaqueGsTruncLoc_ = -1;
+    float appliedGsTrunc_ = -1.f;
     bool alphaShaderTried_ = false;
     std::unordered_map<uint64_t, bool> partial_;   // textura (texKey) com alfa semitransparente
     std::unordered_map<uint64_t, uint8_t> texAmax_;   // maior alfa cru da textura (texKey): 0x80 = 1,0, ate 0xFF
@@ -4917,7 +5112,7 @@ private:
     // Entrada da conta dos vertices de um pedaco do drawList (item + slot + passe), tudo ja resolvido na thread da janela
     struct EmitIn {
         const DrawItem *it; const MeshData *md; uint32_t slot; bool multi;
-        const M4 *pm; M4 skinM; bool fudge; float fzScale; float rowLen[3];
+        const M4 *pm; M4 skinM; bool fudge; float fzScale; float invRowLen[3];
         ObjLight ol; float fade, fogBurn; unsigned tid; bool gsA, forceOpaque, premul; int mode; bool wire;
         bool gpuCull = false;   // todas as faces, com Sink::tri marcando as de culling (a GPU corta: arena residente)
     };
@@ -5084,7 +5279,7 @@ private:
                     else if (noVcol && md->skinned) { gsV = false; sink.color(255, 255, 255, 255); }   // diagnostico
                     else {
                         uint8_t rgb[3];
-                        vertexRgb(in.ol, it.color, pm ? &pm[(v.cx & 0x7F) / 4] : nullptr, pm ? skinM : it.m, v, rgb, in.rowLen);
+                        vertexRgb(in.ol, it.color, pm ? &pm[(v.cx & 0x7F) / 4] : nullptr, pm ? skinM : it.m, v, rgb, in.invRowLen);
                         // cor e alfa crus no modo GS (o shader faz texel * Cv / 128 e At * Av / 16384); no quadro anterior e no filme,
                         // o antigo (cor dobrada e limitada a 1,0, alfa 4a/255)
                         const float va = v.a * in.fade * (gsA ? 1.f : 4.f);
@@ -5158,12 +5353,15 @@ private:
 
     // Cor do vertice nas unidades do GS (0x80 = 1,0): a do pacote vezes o multiplicador do objeto (DrawItem::color, vf31) ou, nos
     // iluminados, a luz do VU1. bone: osso x do vertice (skinned) ou nulo.
-    // Comprimento de cada linha 0-2 de m (o vertexRgb normaliza as linhas com ele): por item, fora do laco dos vertices
-    static void rowLengths(const M4 &m, float len[3]) {
-        for (int r = 0; r < 3; ++r) len[r] = std::sqrt(m.m[r][0] * m.m[r][0] + m.m[r][1] * m.m[r][1] + m.m[r][2] * m.m[r][2]);
+    // Inverso do comprimento de cada linha 0-2 de m (o vertexRgb normaliza as linhas sem divisoes por vertice): por item, fora do laco
+    static void invRowLengths(const M4 &m, float invLen[3]) {
+        for (int r = 0; r < 3; ++r) {
+            const float len = std::sqrt(m.m[r][0] * m.m[r][0] + m.m[r][1] * m.m[r][1] + m.m[r][2] * m.m[r][2]);
+            invLen[r] = len > 1e-6f ? (1.f / len) : 0.f;
+        }
     }
-    // rowLen: rowLengths(m) ja calculado (mesmo resultado; sem ele, calcula aqui)
-    void vertexRgb(const ObjLight &ol, const float mul[4], const M4 *bone, const M4 &m, const Vtx &v, uint8_t out[3], const float *rowLen = nullptr) const {
+    // invRowLen: invRowLengths(m) ja calculado (mesmo resultado; sem ele, calcula aqui)
+    void vertexRgb(const ObjLight &ol, const float mul[4], const M4 *bone, const M4 &m, const Vtx &v, uint8_t out[3], const float *invRowLen = nullptr) const {
         const float vc[3] = {v.r * mul[0], v.g * mul[1], v.b * mul[2]};
         if (ol.pt) {
             pointRgb(*ol.pt, vc, v, out);
@@ -5180,15 +5378,24 @@ private:
         }
         float d[4];
         if (ol.obj) {   // luzes ja no espaco do objeto (abaixo de um SCALE: Scene::lightScale), contra a normal do objeto
-            for (int i = 0; i < 4; ++i) d[i] = std::max(0.f, (n[0] * ol.obj[i][0] + n[1] * ol.obj[i][1] + n[2] * ol.obj[i][2]) / 4096.f);
+            for (int i = 0; i < 4; ++i) d[i] = std::max(0.f, (n[0] * ol.obj[i][0] + n[1] * ol.obj[i][1] + n[2] * ol.obj[i][2]) * (1.f / 4096.f));
         } else {
             float w[3] = {0, 0, 0};   // no mundo, com as linhas do objeto normalizadas (sem SCALE no caminho, a matriz e uma rotacao)
             for (int r = 0; r < 3; ++r) {
-                const float len = rowLen ? rowLen[r] : std::sqrt(m.m[r][0] * m.m[r][0] + m.m[r][1] * m.m[r][1] + m.m[r][2] * m.m[r][2]);
-                if (len > 1e-6f)
-                    for (int c = 0; c < 3; ++c) w[c] += n[r] * m.m[r][c] / len;
+                float il;
+                if (invRowLen) il = invRowLen[r];
+                else {
+                    const float len = std::sqrt(m.m[r][0] * m.m[r][0] + m.m[r][1] * m.m[r][1] + m.m[r][2] * m.m[r][2]);
+                    il = len > 1e-6f ? (1.f / len) : 0.f;
+                }
+                if (il > 0.f) {
+                    const float nr = n[r] * il;
+                    w[0] += nr * m.m[r][0];
+                    w[1] += nr * m.m[r][1];
+                    w[2] += nr * m.m[r][2];
+                }
             }
-            for (int i = 0; i < 4; ++i) d[i] = std::max(0.f, (w[0] * lights_.dir[i][0] + w[1] * lights_.dir[i][1] + w[2] * lights_.dir[i][2]) / 4096.f);
+            for (int i = 0; i < 4; ++i) d[i] = std::max(0.f, (w[0] * lights_.dir[i][0] + w[1] * lights_.dir[i][1] + w[2] * lights_.dir[i][2]) * (1.f / 4096.f));
         }
         float s = d[3];
         for (int k = 0; k < 4; ++k) s *= s;   // ^16
@@ -5203,6 +5410,12 @@ private:
     // saem do float w: w1 = w, w2 = frac(w * 2048) (mantissa baixa), w3 = 1 - w1 - w2. pos = w1*Mx*p + w2*My*p + w3*Mz*p.
     // Slot da paleta = (codigo & 0x7F) / 4. A normal so gira pelo osso x (vertexRgb).
     static void skinVertexPM(const M4 *pm, const M4 &m, const Vtx &v, float out[3]) {
+        if (v.w >= 0.9999f) {
+            float a[3];
+            xform(pm[(v.cx & 0x7F) / 4], v.x, v.y, v.z, a);
+            xform(m, a[0], a[1], a[2], out);
+            return;
+        }
         float w1 = v.w, w2 = 0.f, w3 = 0.f;
         { const float s = v.w * 2048.f; w2 = s - std::trunc(s); w3 = 1.f - w1 - w2; }
         const uint8_t codes[3] = {v.cx, v.cy, v.cz};

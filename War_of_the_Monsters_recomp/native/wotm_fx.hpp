@@ -1713,12 +1713,22 @@ public:
 
     // Desenha (dentro de BeginMode3D, depois dos objetos opacos e translucidos). Testa profundidade, nao escreve.
     // eye: olho da camera (o W da neblina e medido a partir dele, como no VU1)
+    static std::atomic<int> &halfDensityCache() {
+        static std::atomic<int> v{-1};
+        return v;
+    }
+    static void refreshFxDensity() {
+        const char *e = std::getenv("WOTM_FX_DENSITY");
+        const int val = (e && (e[0] == '0' || e[0] == 'h' || e[0] == 'H')) ? 1 : 0;
+        halfDensityCache().store(val, std::memory_order_relaxed);
+    }
     static bool halfDensityFx() {
-        static const bool half = [] {
-            const char *e = std::getenv("WOTM_FX_DENSITY");
-            return e && (e[0] == '0' || e[0] == 'h' || e[0] == 'H');
-        }();
-        return half;
+        int v = halfDensityCache().load(std::memory_order_relaxed);
+        if (v < 0) {
+            refreshFxDensity();
+            v = halfDensityCache().load(std::memory_order_relaxed);
+        }
+        return v != 0;
     }
 
     void draw(const Ram &ram, const TexFn &texture, const float eye[3], VtxStream *vs = nullptr) {
@@ -1731,18 +1741,21 @@ public:
         for (int k = 0; k < 4; ++k) row3[k] = ram.f32(viewW2S() + 48 + 4 * k);
         setFog(ram, view, row3, eye);
         // particleDraw: do mais longe ao mais perto pela profundidade de emit.ParticleToEmitVec + vis.priority; opacos (alpha 0) antes
+        int totalHeavyN = 0;
         for (FxSystem &s : systems) {
+            if (s.type == FX_SPRITE || s.type == FX_TEXSPRITE || s.type == FX_DUSTTRAIL) totalHeavyN += s.n;
             if (ram.u32(s.base + fxoff::alphaContext) == 0) { s.key = 50000.f + ram.f32(s.base + fxoff::priority); continue; }
             const float x = ram.f32(s.base + fxoff::emitVec), y = ram.f32(s.base + fxoff::emitVec + 4), z = ram.f32(s.base + fxoff::emitVec + 8);
             s.key = -(mv.m2 * x + mv.m6 * y + mv.m10 * z + mv.m14) + ram.f32(s.base + fxoff::priority);
         }
         std::stable_sort(systems.begin(), systems.end(), [](const FxSystem &a, const FxSystem &b) { return a.key > b.key; });
+        const int adaptiveThin = halfDensityFx() ? (totalHeavyN > 420 ? 3 : (totalHeavyN > 180 ? 2 : 1)) : 1;
         const bool stream = vs && vs->ok();
         int curBlend = -1;
         rlDrawRenderBatchActive();
         rlDisableDepthMask();
         rlDisableBackfaceCulling();
-        for (const FxSystem &s : systems) drawSystem(ram, s, texture, view, stream ? vs : nullptr, curBlend);
+        for (const FxSystem &s : systems) drawSystem(ram, s, texture, view, stream ? vs : nullptr, curBlend, adaptiveThin);
         for (const SynthSystem &s : synth) drawSynth(ram, s, texture, view, stream ? vs : nullptr, curBlend);
         if (stream && !vs->empty()) {
             vs->state([] {
@@ -2593,7 +2606,7 @@ private:
         rlSetTexture(0);
     }
 
-    void drawSystem(const Ram &ram, const FxSystem &s, const TexFn &texture, const FxView &view, VtxStream *vs, int &curBlend) {
+    void drawSystem(const Ram &ram, const FxSystem &s, const TexFn &texture, const FxView &view, VtxStream *vs, int &curBlend, int adaptiveThin = 1) {
         const TintScope tintScope(s.tint);
         const uint32_t b = s.base;
         const uint32_t pos = ram.u32(b + fxoff::pos), vel = ram.u32(b + fxoff::vel), age = ram.u32(b + fxoff::age);
@@ -2614,8 +2627,8 @@ private:
 
         const uint8_t blend = blendFor(ram.u32(b + fxoff::alphaContext));
         auto A = [&](int i) { return haveAge ? int(ram.s16(age + 2 * uint32_t(i))) : 0; };
-        const bool thinHeavy = halfDensityFx() && s.n > 20 &&
-                               (s.type == FX_SPRITE || s.type == FX_TEXSPRITE || s.type == FX_DUSTTRAIL);
+        const bool isHeavyType = (s.type == FX_SPRITE || s.type == FX_TEXSPRITE || s.type == FX_DUSTTRAIL);
+        const int thinStride = (isHeavyType && halfDensityFx()) ? std::max(adaptiveThin, s.n > 18 ? 2 : 1) : 1;
         static const int triIdx[6] = {0, 1, 2, 0, 2, 3};
 
         if (vs) {
@@ -2697,7 +2710,7 @@ private:
                 static thread_local std::vector<FlipQuad> fq;
                 fq.clear();
                 forEachQuad(ram, s, view, [&](int i, const float c[4][3], const float uv[4][2]) {
-                    if (thinHeavy && (i & 1)) return;
+                    if (thinStride > 1 && (i % thinStride) != 0) return;
                     FlipQuad q;
                     q.tex = texFor(texFrame(ram, b, i, A(i)));
                     std::memcpy(q.c, c, sizeof q.c);
@@ -2722,7 +2735,7 @@ private:
             } else {
                 unsigned cur = ~0u;
                 forEachQuad(ram, s, view, [&](int i, const float c[4][3], const float uv[4][2]) {
-                    if (thinHeavy && (i & 1)) return;
+                    if (thinStride > 1 && (i % thinStride) != 0) return;
                     const unsigned tex = strip ? stripTex : texFor(0);
                     if (tex != cur) {
                         vs->begin(RL_TRIANGLES, tex);
@@ -2823,7 +2836,7 @@ private:
         unsigned cur = ~0u;
         bool open = false;
         forEachQuad(ram, s, view, [&](int i, const float c[4][3], const float uv[4][2]) {
-            if (thinHeavy && (i & 1)) return;
+            if (thinStride > 1 && (i % thinStride) != 0) return;
             const int ag = A(i);
             const unsigned tex = strip ? stripTex : texFor(perFrame ? texFrame(ram, b, i, ag) : 0);
             if (tex != cur || !open) {

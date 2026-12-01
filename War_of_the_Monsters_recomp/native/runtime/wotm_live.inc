@@ -352,6 +352,7 @@ static void wotmBootPresent(uint32_t eePc, uint64_t vsync)
 #include "wotm_preview.hpp"   // previas das opcoes da aba VIDEO (wotm_mainmenu.inc)
 #include "wotm_cheats.h"   // menu de debug (F1)
 #include <filesystem>
+#include <thread>
 #include "wotm_freecam.inc"   // camera livre de debug (F5)
 extern std::atomic<float> g_wotmMechaReticle;   // wotm_overrides.cpp: peso da camera da torre do Mecha (0 = sem retícula)
 extern std::atomic<bool> g_wotmLevelReloadKey;   // wotm_levelreload.inc: F10 pede a recarga da fase
@@ -528,12 +529,12 @@ static void initPresentRate()
     if (hz <= 0)
         hz = 60;
     hz = std::clamp(hz, 30, 120);
-    // Hardware VSync interval via linked libEGL (1 = 60Hz, 2 = 30Hz on 60Hz display mode requested by GameActivity)
+    // Hardware VSync + drift-free monotonic frame pacer below (SetTargetFPS(0) avoids Raylib coarse sleep overshoot on 120Hz panels)
     if (void *dpy = eglGetCurrentDisplay())
         eglSwapInterval(dpy, hz <= 30 ? 2 : 1);
-    SetTargetFPS(hz);
+    SetTargetFPS(0);
     wotm::settings::g_presentHz.store(hz, std::memory_order_relaxed);
-    std::fprintf(stderr, "[native] apresentacao Android: %d Hz\n", hz);
+    std::fprintf(stderr, "[native] apresentacao Android: %d Hz (pacer monotono)\n", hz);
 #else
     const int mon = GetCurrentMonitor(), monHz = GetMonitorRefreshRate(mon);
     int hz = wotm::settings::get(wotm::settings::Rate);
@@ -2433,10 +2434,21 @@ static bool wotmDrawNative(const uint8_t *rdram)
             const char *e = std::getenv("WOTM_SHOW_FPS");
             return e && std::atoi(e) != 0;
         }();
+        static uint32_t lastFpsEnvSeq = 0;
         static uint32_t lastG = 0;
         static double lastT = 0.0;
         static int drawn = 0;
         static float gameFps = 0.f, screenFps = 0.f;
+#if defined(__ANDROID__)
+        extern uint32_t ps2AndroidLiveSettingsSeq();
+        const uint32_t curFpsSeq = ps2AndroidLiveSettingsSeq();
+        if (curFpsSeq != lastFpsEnvSeq)
+        {
+            lastFpsEnvSeq = curFpsSeq;
+            const char *e = std::getenv("WOTM_SHOW_FPS");
+            show = e && std::atoi(e) != 0;
+        }
+#endif
         if (IsKeyPressed(KEY_F3))
             show = !show;
         if (IsKeyPressed(KEY_F10))   // recarrega a fase (wotm_levelreload.inc): o patch dela e relido
