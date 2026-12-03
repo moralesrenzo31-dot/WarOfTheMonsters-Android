@@ -1,0 +1,17 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "War of the Monsters",
+  "system": "PS2",
+  "type": "recomp",
+  "toolchain": "PS2Recomp",
+  "status": "released",
+  "original": {
+    "region": "USA",
+    "serial": "SCUS-97197"
+  },
+  "target_platforms": ["Android"],
+  "links": {
+    "repository": "https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android",
+    "download": "https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest"
+  }
+}
