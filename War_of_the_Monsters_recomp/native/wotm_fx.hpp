@@ -639,10 +639,15 @@ public:
             }
             if (total > mcap_) { mcap_ = total + total / 4; mbuf_.reset(new V[mcap_]); }   // sem zerar (o vector zeraria ~10 MB)
             V *dst = mbuf_.get();
-            JobPool::get().parallelFor(int(copies_.size()), [this, dst](int i) {
-                const Copy &k = copies_[size_t(i)];
-                std::memcpy(dst + k.dst, k.src, k.n * sizeof(V));
-            });
+            if (copies_.size() >= 8 && total >= 2048) {
+                JobPool::get().parallelFor(int(copies_.size()), [this, dst](int i) {
+                    const Copy &k = copies_[size_t(i)];
+                    std::memcpy(dst + k.dst, k.src, k.n * sizeof(V));
+                });
+            } else {
+                for (const Copy &k : copies_)
+                    std::memcpy(dst + k.dst, k.src, k.n * sizeof(V));
+            }
             up = dst;
             upN = total;
             nDefer_ = 0;
@@ -1280,6 +1285,18 @@ public:
     static FlareSlot &flareSlot(int view = curView().view) { static FlareSlot s[4]; return s[std::clamp(view, 0, 3)]; }
     static void captureFlares(const Ram &ram) {
         const int v = int(std::min<uint32_t>(ram.u32(wotm::sym::viewCurView), 3u));
+#if defined(__ANDROID__)
+        static const bool androidFlareOn = std::getenv("WOTM_FLARE") != nullptr;
+        if (!androidFlareOn) {
+            FlareSlot &s = flareSlot(v);
+            std::lock_guard<std::mutex> g(s.m);
+            s.f.e.clear();
+            s.f.nspr = 0;
+            s.used = true;
+            s.fresh = true;
+            return;
+        }
+#endif
         FlareFrame f;
         {
             ViewScope vs(readViewCtx(ram, v));
@@ -1335,14 +1352,38 @@ public:
             std::memcpy(dst + a, ram.p + a, n);
         };
 #if defined(__ANDROID__)
-        // Copy only active systems + lens flare packets instead of blindly memcpy'ing 1.2 MB (100 * 12000) every frame on the EE thread
-        for (const FxSystem &s : systems)
-            copy(s.base, fxaddr::stride);
-        for (uint32_t v = 0; v < 2; ++v)
-            copy(ram.u32(wotm::sym::lensFlarePacket + 4 * v), fxaddr::stride);
-#else
-        copy(fxaddr::fx, fxaddr::count * fxaddr::stride);   // pos/vel/idade e pacotes (cabecalhos do wake, arco, sprine) ficam dentro de fx[i]
-#endif
+        // Precision surgical copy of ONLY the active metadata tail + live particle slices (~8-10x less memcpy on EE thread
+        // during 4-monster ULTI + building destruction brawls than blindly copying 12 KB per active system).
+        static const bool androidFlareOn = std::getenv("WOTM_FLARE") != nullptr;
+        static const bool interpOn = std::getenv("WOTM_INTERP") != nullptr && std::atoi(std::getenv("WOTM_INTERP")) != 0;
+        if (androidFlareOn) {
+            for (uint32_t v = 0; v < 2; ++v)
+                copy(ram.u32(wotm::sym::lensFlarePacket + 4 * v), fxaddr::stride);
+        }
+        for (const FxSystem &s : systems) {
+            const uint32_t b = s.base, n = uint32_t(std::max(s.n, 0)) + 1;
+            const uint32_t hdrStart = (s.type == FX_TEXSPRITE) ? fxoff::uvI : 0x2C80u;
+            copy(b + hdrStart, fxaddr::stride - hdrStart);
+            copy(fxaddr::colors + 4 * ram.u32(b + fxoff::colorIndex), 4 * std::min<uint32_t>(ram.u32(b + fxoff::numColors), 256));
+            if (ram.u32(b + fxoff::infoAttribs) & 0x200) copy(ram.u32(b + fxoff::useThisColor), 16);
+            const uint32_t pos = ram.u32(b + fxoff::pos);
+            uint32_t pre = 0u;
+            if (s.type == FX_WAKE) pre = 0x1A0u;
+            else if (s.type == FX_ARC || s.type == FX_ARC2 || s.type == FX_SPRINE) pre = 0x160u;
+            else if (s.type == FX_CHAIN) pre = 0x50u;
+            else if (s.type == FX_STRIPE) pre = 0x30u;
+            copy(pos > pre ? (pos - pre) : pos, pre + 16 * n);
+            if (interpOn || s.type == FX_STRITE || s.type == FX_LINE)
+                copy(ram.u32(b + fxoff::vel), 16 * n);
+            if (s.type == FX_DUSTTRAIL)
+                copy(ram.u32(b + fxoff::age), 4 * n);
+            else if (s.type != FX_ARC && s.type != FX_ARC2 && s.type != FX_CHAIN && s.type != FX_SPRINE && s.type != FX_PEDS)
+                copy(ram.u32(b + fxoff::age), 2 * n);
+            if (s.type == FX_LINE || s.type == FX_STRITE) {
+                const uint32_t pm = ram.u32(b + 0x2EC0);
+                if (pm) copy(pm, 64);
+            }
+        }
         copy(fxaddr::textureInfo, 128 * 8);
         copy(fxaddr::texId, 128 * 2);
         copy(fxaddr::tex0, 128 * 8);
@@ -1351,15 +1392,19 @@ public:
         copy(addr::vu1FogParams, 16);
         copy(fxaddr::viewPrevMat, 4 * 64);
         copy(wotm::sym::Gusts, 16);   // rajadas do vento (stepBack)
-#if defined(__ANDROID__)
-        for (const FxSystem &s : systems) {
-            const uint32_t lo = s.base, hi = s.base + fxaddr::stride;
-            auto outside = [&](uint32_t a, uint32_t n) { return a < lo || uint64_t(a) + n > hi; };
 #else
+        copy(fxaddr::fx, fxaddr::count * fxaddr::stride);   // pos/vel/idade e pacotes (cabecalhos do wake, arco, sprine) ficam dentro de fx[i]
+        copy(fxaddr::textureInfo, 128 * 8);
+        copy(fxaddr::texId, 128 * 2);
+        copy(fxaddr::tex0, 128 * 8);
+        copy(addr::worldToScreenMat, 5 * 0x40);
+        copy(addr::worldCtx, 5 * 0x1F0);
+        copy(addr::vu1FogParams, 16);
+        copy(fxaddr::viewPrevMat, 4 * 64);
+        copy(wotm::sym::Gusts, 16);   // rajadas do vento (stepBack)
         const uint32_t lo = fxaddr::fx, hi = fxaddr::fx + fxaddr::count * fxaddr::stride;
         auto outside = [&](uint32_t a, uint32_t n) { return a < lo || uint64_t(a) + n > hi; };
         for (const FxSystem &s : systems) {
-#endif
             const uint32_t b = s.base, n = uint32_t(std::max(s.n, 0)) + 1;
             copy(fxaddr::colors + 4 * ram.u32(b + fxoff::colorIndex), 4 * std::min<uint32_t>(ram.u32(b + fxoff::numColors), 256));
             // info.useThisColor (bit 0x200: rastro de poeira, frag) aponta para fora de fx[] (trailColoring da fase, 0x5B4F60 na VEGAS);
@@ -1372,6 +1417,7 @@ public:
             if (outside(age, 4 * n)) copy(age, 4 * n);
             if (pm && outside(pm, 64)) copy(pm, 64);
         }
+#endif
     }
 
     // Um passo do particleMove ao contrario (interpolacao de quadros, Scene::showBlend). O particleMove faz, com f = fields do passo,
@@ -1743,19 +1789,24 @@ public:
         // particleDraw: do mais longe ao mais perto pela profundidade de emit.ParticleToEmitVec + vis.priority; opacos (alpha 0) antes
         int totalHeavyN = 0;
         for (FxSystem &s : systems) {
-            if (s.type == FX_SPRITE || s.type == FX_TEXSPRITE || s.type == FX_DUSTTRAIL) totalHeavyN += s.n;
+            if (s.type == FX_SPRITE || s.type == FX_TEXSPRITE || s.type == FX_DUSTTRAIL || s.type == FX_STRITE || s.type == FX_STRIPE)
+                totalHeavyN += s.n;
+            else if (s.type == FX_SPRINE && s.n >= 2)
+                totalHeavyN += (s.n - 1) * 12; // sprine ULTIs emit many overlapping screen-sized quads per segment
             if (ram.u32(s.base + fxoff::alphaContext) == 0) { s.key = 50000.f + ram.f32(s.base + fxoff::priority); continue; }
             const float x = ram.f32(s.base + fxoff::emitVec), y = ram.f32(s.base + fxoff::emitVec + 4), z = ram.f32(s.base + fxoff::emitVec + 8);
             s.key = -(mv.m2 * x + mv.m6 * y + mv.m10 * z + mv.m14) + ram.f32(s.base + fxoff::priority);
         }
         std::stable_sort(systems.begin(), systems.end(), [](const FxSystem &a, const FxSystem &b) { return a.key > b.key; });
-        const int adaptiveThin = halfDensityFx() ? (totalHeavyN > 420 ? 3 : (totalHeavyN > 180 ? 2 : 1)) : 1;
+        const bool optFx = halfDensityFx();
+        const int adaptiveThin = optFx ? (totalHeavyN > 640 ? 4 : (totalHeavyN > 340 ? 3 : (totalHeavyN > 140 ? 2 : 1))) : 1;
+        const float capScale = optFx ? (totalHeavyN > 380 ? 0.66f : (totalHeavyN > 160 ? 0.80f : 1.0f)) : 1.0f;
         const bool stream = vs && vs->ok();
         int curBlend = -1;
         rlDrawRenderBatchActive();
         rlDisableDepthMask();
         rlDisableBackfaceCulling();
-        for (const FxSystem &s : systems) drawSystem(ram, s, texture, view, stream ? vs : nullptr, curBlend, adaptiveThin);
+        for (const FxSystem &s : systems) drawSystem(ram, s, texture, view, stream ? vs : nullptr, curBlend, adaptiveThin, capScale);
         for (const SynthSystem &s : synth) drawSynth(ram, s, texture, view, stream ? vs : nullptr, curBlend);
         if (stream && !vs->empty()) {
             vs->state([] {
@@ -1918,7 +1969,7 @@ public:
     // em outro lugar (pos - 0x4C: minSize ja multiplicado por 0,5 pelo EE, -, segInitU, clut 642; pos - 0x3C: expansionRate, -,
     // segDeltaU, numColors - 1) e 2 cores em pos - 0x28. Cada corrente: cabeca com o numero de pontos no w (inteiro); sem
     // subdivisao (os pontos vao direto para a fita). Analise: git show 75f7fd4:docs/investigacoes/2026-10-17/01_corda_ultrav.md.
-    template <class G> static void arcQuads(const Ram &ram, const FxSystem &s, const FxView &view, G &&g) {
+    template <class G> static void arcQuads(const Ram &ram, const FxSystem &s, const FxView &view, G &&g, int maxSubdiv = 64) {
         const uint32_t pos = ram.u32(s.base + fxoff::pos);
         const bool chain = s.type == FX_CHAIN;
         const uint32_t hdr = chain ? 0x4C : 0x28, cols = chain ? 0x28 : 0x13C;
@@ -1967,7 +2018,9 @@ public:
             const float x = h[0] / h[3], y = h[1] / h[3];
             return !(x >= 0.f && x <= 4096.f && y >= 0.f && y <= 4096.f);
         };
-        std::vector<V3> P;
+        static thread_local std::vector<V3> P;
+        static thread_local std::vector<float> sx, sy, ox, oy;
+        static thread_local std::vector<char> ok;
         int i = 0;
         while (i < s.n) {
             const int links = w16(i) - 1;
@@ -1980,6 +2033,7 @@ public:
                 if (wl == 0) { P.push_back(b); continue; }
                 int h = wl / 5;   // meia-distancia (em pontos) do primeiro nivel: 2^(L - 1)
                 if (h < 1 || h > 64) { P.push_back(b); continue; }
+                if (h > maxSubdiv) h = maxSubdiv;
                 const size_t base = P.size() - 1, end = base + size_t(2 * h);
                 P.resize(end + 1);
                 P[end] = b;
@@ -2002,14 +2056,14 @@ public:
             if (S < 1) continue;
             // pontos na tela, com os fantasmas nas pontas
             const size_t np = P.size();
-            std::vector<float> sx(np + 2), sy(np + 2);
+            sx.resize(np + 2); sy.resize(np + 2);
             const V3 g0{2.f * P[0].x - P[1].x, 2.f * P[0].y - P[1].y, 2.f * P[0].z - P[1].z};
             const V3 gn{2.f * P[np - 1].x - P[np - 2].x, 2.f * P[np - 1].y - P[np - 2].y, 2.f * P[np - 1].z - P[np - 2].z};
             proj(g0, sx[0], sy[0]);
             for (size_t k = 0; k < np; ++k) proj(P[k], sx[k + 1], sy[k + 1]);
             proj(gn, sx[np + 1], sy[np + 1]);
-            std::vector<float> ox(np), oy(np);   // v de cada ponto (tela isotropica, y para baixo)
-            std::vector<char> ok(np);
+            ox.resize(np); oy.resize(np);   // v de cada ponto (tela isotropica, y para baixo)
+            ok.resize(np);
             // corrente: o 0x1D00 percorre de P[n-1] a P[0] quando W(P[0]) < W(P[n-1]) (comeca pela ponta mais longe; visto no rastreio
             // do VU1 do ultrav_corda); aqui so muda o ramo do produto zero, abaixo
             const bool rev = chain && wOf(P[0]) < wOf(P[np - 1]);
@@ -2069,7 +2123,7 @@ public:
     //  - SPRITE alinhado a tela: centro p +/- (192, 90,24) lado / W px, ou seja meio-lado lado / 2 no plano de vista. Some com W < 1 ou
     //    F < 1 (o F no forEachQuad).
     // g(passo, cantos[4][3] ((-,-), (+,-), (+,+), (-,+) na tela), uv[4][2], cor RGBA (0x80 = 1,0)).
-    template <class G> static void sprineQuads(const Ram &ram, const FxSystem &s, const FxView &view, G &&g) {
+    template <class G> static void sprineQuads(const Ram &ram, const FxSystem &s, const FxView &view, G &&g, int stepStride = 1, float sizeScale = 1.f) {
         const uint32_t pos = ram.u32(s.base + fxoff::pos);
         const uint32_t q300 = pos - 0x74;
         if (s.n < 2 || !ram.ok(q300 - 0x24 - 0x80 - 4, 0x200) || !ram.ok(pos, 16 * uint32_t(s.n))) return;
@@ -2128,22 +2182,27 @@ public:
             R = vuRinit(wbits(i));
             const bool twiceJ = step % batch != 0;   // 1o passo de trecho que nao comeca lote
             for (int k = 0; k < N; ++k, ++step) {
-                const float j = 1.f + pa * (2.f - r);
-                const float side = (minSize + cExp * aN) * (1.f + (r - 1.f) * f6);
-                const float cpos = std::min(31.f, cPos * aN * j * (k == 0 && twiceJ ? j : 1.f));
+                const bool emitThis = (stepStride <= 1) || ((step % stepStride) == 0);
+                const float rCur = r;
                 r = vuRnext(R);
-                const uint32_t uvq = uvAt + 8 * (R & 3);
-                const float u0 = ram.u16(uvq) / tw, v0 = ram.u16(uvq + 2) / th, u1 = ram.u16(uvq + 4) / tw, v1 = ram.u16(uvq + 6) / th;
-                if (wOf(p) >= 1.f) {
-                    const float h = 0.5f * side;
-                    float cs[4][3];
-                    for (int a = 0; a < 3; ++a) {
-                        const float rx = view.right[a] * h, uy = view.up[a] * h;   // y da tela para baixo = -up
-                        cs[0][a] = p[a] - rx + uy; cs[1][a] = p[a] + rx + uy;
-                        cs[2][a] = p[a] + rx - uy; cs[3][a] = p[a] - rx - uy;
+                if (emitThis) {
+                    const float wp = wOf(p);
+                    if (wp >= 1.f) {
+                        const float j = 1.f + pa * (2.f - rCur);
+                        const float side = (minSize + cExp * aN) * (1.f + (rCur - 1.f) * f6);
+                        const float cpos = std::min(31.f, cPos * aN * j * (k == 0 && twiceJ ? j : 1.f));
+                        const uint32_t uvq = uvAt + 8 * (R & 3);
+                        const float u0 = ram.u16(uvq) / tw, v0 = ram.u16(uvq + 2) / th, u1 = ram.u16(uvq + 4) / tw, v1 = ram.u16(uvq + 6) / th;
+                        const float h = std::min(0.5f * side, 0.30f * sizeScale * wp);
+                        float cs[4][3];
+                        for (int a = 0; a < 3; ++a) {
+                            const float rx = view.right[a] * h, uy = view.up[a] * h;   // y da tela para baixo = -up
+                            cs[0][a] = p[a] - rx + uy; cs[1][a] = p[a] + rx + uy;
+                            cs[2][a] = p[a] + rx - uy; cs[3][a] = p[a] - rx - uy;
+                        }
+                        const float uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+                        g(step, cs, uv, color(cpos));
                     }
-                    const float uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
-                    g(step, cs, uv, color(cpos));
                 }
                 aN += 1.f;
                 for (int a = 0; a < 3; ++a) { p[a] += D1[a]; D1[a] += D2[a]; }
@@ -2156,7 +2215,7 @@ public:
 
     // Geometria do sistema em coordenadas de mundo, um quadrado por vez: f(i, cantos[4][3], uv[4][2]), i = particula (nas faixas,
     // a ponta de i a i + 1; cantos 0 e 1 em i, 2 e 3 em i + 1). Linhas (FX_LINE) nao passam por aqui. Serve ao draw e a checagem VU1.
-    template <class F> static void forEachQuad(const Ram &ram, const FxSystem &s, const FxView &view, F &&emit) {
+    template <class F> static void forEachQuad(const Ram &ram, const FxSystem &s, const FxView &view, F &&emit, int stride = 1, float capScale = 1.f) {
         auto f = [&](int i, const float c[4][3], const float uv[4][2]) { if (!fogged(view, c)) emit(i, c, uv); };
         const uint32_t b = s.base;
         const uint32_t pos = ram.u32(b + fxoff::pos), vel = ram.u32(b + fxoff::vel);
@@ -2184,7 +2243,10 @@ public:
             // |pos.w| - |pos.w[n - 1]| + minSize (com o emissor ativo, a mais nova tem idade ~0 e da |pos.w|).
             // Polilinha das particulas (stripe, sweepTrail), cada ponto com a meia-largura e a particula (para a cor no draw).
             struct Pt { float p[3], hw, u; int seg; };
-            std::vector<Pt> pts;
+            static thread_local std::vector<Pt> pts;
+            static thread_local std::vector<float> offX, offY, offZ;
+            static thread_local std::vector<uint8_t> offOk;
+            pts.clear();
             pts.reserve(size_t(s.n));
             {
                 float wHead = 0.f;
@@ -2251,11 +2313,18 @@ public:
                 for (int a = 0; a < 3; ++a) o[a] = view.right[a] * nx + view.up[a] * ny;
                 return true;
             };
-            for (size_t i = 0; i + 1 < pts.size(); ++i) {
+            const size_t npts = pts.size();
+            offX.resize(npts); offY.resize(npts); offZ.resize(npts); offOk.resize(npts);
+            for (size_t i = 0; i < npts; ++i) {
+                float o[3];
+                const bool okPt = off(i, o);
+                offOk[i] = okPt ? 1u : 0u;
+                if (okPt) { offX[i] = o[0]; offY[i] = o[1]; offZ[i] = o[2]; }
+            }
+            for (size_t i = 0; i + 1 < npts; ++i) {
                 const Pt &a0 = pts[i], &a1 = pts[i + 1];
-                if (a1.seg != a0.seg + 1) continue;   // particula invalida no meio: sem ponte
-                float o0[3], o1[3];
-                if (!off(i, o0) || !off(i + 1, o1)) continue;
+                if (a1.seg != a0.seg + 1 || !offOk[i] || !offOk[i + 1]) continue;   // particula invalida no meio: sem ponte
+                const float o0[3] = {offX[i], offY[i], offZ[i]}, o1[3] = {offX[i + 1], offY[i + 1], offZ[i + 1]};
                 for (int a = 0; a < 3; ++a) {
                     c[0][a] = a0.p[a] - o0[a]; c[1][a] = a0.p[a] + o0[a];
                     c[2][a] = a1.p[a] + o1[a]; c[3][a] = a1.p[a] - o1[a];
@@ -2311,7 +2380,8 @@ public:
         }
         // Sprites (sprite, texSprite, dustTrail, frag, kite, wake, strite): um quad por particula
         const bool dust = isDustTex(systemTex0(ram, b));
-        for (int i = 0; i < s.n; ++i) {
+        const int step = std::max(1, stride);
+        for (int i = 0; i < s.n; i += step) {
             float p[4];
             P(i, p);
             if (!std::isfinite(p[0]) || !std::isfinite(p[3])) continue;
@@ -2332,14 +2402,14 @@ public:
                 continue;
             }
             const bool spr = s.type == FX_SPRITE || s.type == FX_TEXSPRITE;
-            float half = (spr ? 0.5f : 1.f) * std::fabs(p[3]), cap = spr ? 0.25f : 0.5f;
+            float half = (spr ? 0.5f : 1.f) * std::fabs(p[3]), cap = (spr ? 0.25f : 0.5f) * capScale;
             uint32_t dustCell = 0;
             if (s.type == FX_DUSTTRAIL) {
                 const DustTrailVu d = dustTrailVu(ram, b, i, p[3], depth);
                 if (!d.visible) continue;
                 half = d.half;
                 dustCell = d.cell;
-                cap = 0.375f;
+                cap = 0.375f * capScale;
             }
             const float r = depth > 0.f ? std::min(half, cap * depth) : half;
             float ax[3] = {view.right[0] * r, view.right[1] * r, view.right[2] * r}, ay[3] = {view.up[0] * r, view.up[1] * r, view.up[2] * r};
@@ -2606,7 +2676,7 @@ private:
         rlSetTexture(0);
     }
 
-    void drawSystem(const Ram &ram, const FxSystem &s, const TexFn &texture, const FxView &view, VtxStream *vs, int &curBlend, int adaptiveThin = 1) {
+    void drawSystem(const Ram &ram, const FxSystem &s, const TexFn &texture, const FxView &view, VtxStream *vs, int &curBlend, int adaptiveThin = 1, float capScale = 1.f) {
         const TintScope tintScope(s.tint);
         const uint32_t b = s.base;
         const uint32_t pos = ram.u32(b + fxoff::pos), vel = ram.u32(b + fxoff::vel), age = ram.u32(b + fxoff::age);
@@ -2627,8 +2697,11 @@ private:
 
         const uint8_t blend = blendFor(ram.u32(b + fxoff::alphaContext));
         auto A = [&](int i) { return haveAge ? int(ram.s16(age + 2 * uint32_t(i))) : 0; };
-        const bool isHeavyType = (s.type == FX_SPRITE || s.type == FX_TEXSPRITE || s.type == FX_DUSTTRAIL);
-        const int thinStride = (isHeavyType && halfDensityFx()) ? std::max(adaptiveThin, s.n > 18 ? 2 : 1) : 1;
+        const bool optFx = halfDensityFx();
+        const bool isHeavyType = (s.type == FX_SPRITE || s.type == FX_TEXSPRITE || s.type == FX_DUSTTRAIL || s.type == FX_STRITE);
+        const int thinStride = (isHeavyType && optFx) ? std::max(adaptiveThin, s.n > 16 ? 2 : 1) : 1;
+        const int sprineStride = optFx ? std::max(2, adaptiveThin) : 1;
+        const int arcMaxSub = optFx ? 8 : 64;
         static const int triIdx[6] = {0, 1, 2, 0, 2, 3};
 
         if (vs) {
@@ -2680,7 +2753,7 @@ private:
                             vs->vertex(c[k][0], c[k][1], c[k][2]);
                         }
                     }
-                });
+                }, arcMaxSub);
                 if (repS) vs->state([tex] { rlTextureParameters(tex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP); });
                 return;
             }
@@ -2695,7 +2768,7 @@ private:
                         vs->texcoord(uv[k][0], uv[k][1]);
                         vs->vertex(c[k][0], c[k][1], c[k][2]);
                     }
-                });
+                }, sprineStride, capScale);
                 return;
             }
 
@@ -2710,14 +2783,13 @@ private:
                 static thread_local std::vector<FlipQuad> fq;
                 fq.clear();
                 forEachQuad(ram, s, view, [&](int i, const float c[4][3], const float uv[4][2]) {
-                    if (thinStride > 1 && (i % thinStride) != 0) return;
                     FlipQuad q;
                     q.tex = texFor(texFrame(ram, b, i, A(i)));
                     std::memcpy(q.c, c, sizeof q.c);
                     std::memcpy(q.uv, uv, sizeof q.uv);
                     quadColor(ram, s, view, i, q.col);
                     fq.push_back(q);
-                });
+                }, thinStride, capScale);
                 std::stable_sort(fq.begin(), fq.end(), [](const FlipQuad &a, const FlipQuad &b) { return a.tex < b.tex; });
                 unsigned cur = ~0u;
                 for (const FlipQuad &q : fq) {
@@ -2735,7 +2807,6 @@ private:
             } else {
                 unsigned cur = ~0u;
                 forEachQuad(ram, s, view, [&](int i, const float c[4][3], const float uv[4][2]) {
-                    if (thinStride > 1 && (i % thinStride) != 0) return;
                     const unsigned tex = strip ? stripTex : texFor(0);
                     if (tex != cur) {
                         vs->begin(RL_TRIANGLES, tex);
@@ -2757,7 +2828,7 @@ private:
                             vs->vertex(c[k][0], c[k][1], c[k][2]);
                         }
                     }
-                });
+                }, thinStride, capScale);
             }
             if (repS) vs->state([stripTex] { rlTextureParameters(stripTex, RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP); });
             return;

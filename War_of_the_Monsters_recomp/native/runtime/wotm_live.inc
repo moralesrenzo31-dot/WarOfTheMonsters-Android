@@ -1361,9 +1361,9 @@ void wotmCaptureScene(const uint8_t *rdram, int view)
     }
     cap.csColorAtDraw = wotm_live::g_pendingCsColor;   // tom do pick-up gravado pelo enableHighlights deste quadro (o mesmo da RAM agora)
     cap.cullMargin = wotm_live::g_interpCull.load(std::memory_order_relaxed) ? 1.2f : 1.f;
-    // Skip redundant mid-frame FX/particle scan when running live (wotmCaptureFrame captures end-of-frame FX right after particleDraw)
+    // Skip redundant mid-frame FX/particle scan & screenPolys read when running live (wotmCaptureFrame fills FX & polys)
     cap.collect(ram, -1, true);
-    wotm_live::g_sceneSnap[view] = cap.takeSnapshot(ram, ram.u32(wotm::sym::g_frame));
+    wotm_live::g_sceneSnap[view] = cap.takeSnapshot(ram, ram.u32(wotm::sym::g_frame), true);
     wotm_live::g_sceneFresh[view] = true;
 }
 
@@ -1391,6 +1391,7 @@ void wotmCaptureFadeStep(const uint8_t *rdram)
     c.fresh = true;
 }
 
+std::atomic<int> g_wotmActiveFxSystems{0};
 void wotmMainMenuLogoFrame(uint8_t *rdram);   // wotm_mainmenu.inc: logo do telao so no "press start"
 void wotmCaptureFrame(const uint8_t *rdram)
 {
@@ -1470,6 +1471,7 @@ void wotmCaptureFrame(const uint8_t *rdram)
     static float prevMats[wotm_live::kMaxViews][16];
     static bool havePrev = false;
     sn.fxRam = wotm::Particles::shadowRam(ram, split ? fxAll : sn.fx, split && havePrev ? &prevMats[0][0] : nullptr);
+    g_wotmActiveFxSystems.store(static_cast<int>((split ? fxAll : sn.fx).size()), std::memory_order_relaxed);
     sn.fxRamSize = sn.fxRam ? ram.size : 0;
     for (int k = 0; k < 16 * wotm_live::kMaxViews; ++k)
         prevMats[k / 16][k % 16] = ram.f32(wotm::fxaddr::viewPrevMat + 4u * uint32_t(k));

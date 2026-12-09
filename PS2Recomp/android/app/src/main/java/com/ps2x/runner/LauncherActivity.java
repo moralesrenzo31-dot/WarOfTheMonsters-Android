@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -25,6 +26,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -74,6 +76,7 @@ public class LauncherActivity extends Activity {
     private static final String KEY_FMV = "pref_fmv";                     // "1", "0"
     private static final String KEY_ANNOUNCER = "pref_announcer";         // "2", "1", "0"
     private static final String KEY_ENEMYBARS = "pref_enemybars";         // "1", "0"
+    private static final String KEY_UNLOCK_ALL = "pref_unlock_all";       // "0" (Normal), "1" (Unlock All)
 
     private static final long EXPECTED_ELF_SIZE = 7414808L;
     private static final String EXPECTED_ELF_SHA1 = "1ed7f8457436a9170d8f85386e267369c7fcdd4f";
@@ -337,7 +340,7 @@ public class LauncherActivity extends Activity {
         topHeader.addView(hdrTitle);
 
         TextView verBadge = new TextView(this);
-        verBadge.setText("v1.2.0 NATIVE");
+        verBadge.setText("v1.3.0 NATIVE");
         verBadge.setTextColor(Color.parseColor("#FFE299"));
         verBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
         verBadge.setTypeface(Typeface.DEFAULT_BOLD);
@@ -941,9 +944,7 @@ public class LauncherActivity extends Activity {
                 new String[]{tr("Zona Central Segura", "Safe Center Zone", "Zona Central Segura"), tr("Desactivado", "Off", "Desativado")},
                 new String[]{"1", "0"});
 
-        addSegmentedOption(card, tr("Sensibilidad de Cámara Táctil", "Touch Camera Sensitivity", "Sensibilidade da Câmera Tátil"), KEY_TOUCH_CAM_SENS, "1.5",
-                new String[]{"0.7x", "1.1x", tr("1.5x (Recom.)", "1.5x (Recom.)", "1.5x (Recom.)"), "2.2x", tr("3.0x (Rápido)", "3.0x (Fast)", "3.0x (Rápido)")},
-                new String[]{"0.7", "1.1", "1.5", "2.2", "3.0"});
+        addSensitivitySlider(card);
 
         addSegmentedOption(card, tr("Modo de Fijar Objetivo (Lock-On)", "Target Lock-On Mode", "Modo de Travar Alvo (Lock-On)"), KEY_LOCKTOGGLE, "1",
                 new String[]{tr("Moderno (Toque R1 / L1 Escudo)", "Modern (Tap R1 / L1 Block)", "Moderno (Toque R1 / L1 Defesa)"), tr("Clásico (Mantener L1+R1)", "Classic (Hold L1+R1)", "Clássico (Segurar L1+R1)")},
@@ -975,6 +976,24 @@ public class LauncherActivity extends Activity {
                 new String[]{tr("Siempre Visibles", "Always Visible", "Sempre Visíveis"), tr("Solo al Fijar", "Lock-On Only", "Apenas ao Travar")},
                 new String[]{"1", "0"});
 
+        // Section: Mods y Desbloqueos (opcional, reversible y sin alterar el save)
+        addSectionHeader(card, tr("MODS Y DESBLOQUEOS (OPCIONAL)", "MODS & UNLOCKS (OPTIONAL)", "MODS E DESBLOQUEIOS (OPCIONAL)"));
+        addSegmentedOption(card, tr("Desbloquear Todo (Monstruos, Trajes y Mapas)", "Unlock Everything (Monsters, Skins & Maps)", "Desbloquear Tudo (Monstros, Trajes e Mapas)"), KEY_UNLOCK_ALL, "0",
+                new String[]{tr("Normal (Progreso Propio)", "Normal (Own Progress)", "Normal (Progresso Próprio)"), tr("Todo Desbloqueado (100%)", "Unlock All (100%)", "Tudo Desbloqueado (100%)")},
+                new String[]{"0", "1"});
+        TextView unlockHint = new TextView(this);
+        unlockHint.setText(tr(
+                "Opcional: libera a Raptros, Zorgulon, Mecha Sweet Tooth, todos los trajes, escenarios y minijuegos al instante sin sobrescribir tu progreso guardado.",
+                "Optional: instantly unlocks Raptros, Zorgulon, Mecha Sweet Tooth, all skins, stages & minigames without overwriting your saved progress.",
+                "Opcional: libera Raptros, Zorgulon, Mecha Sweet Tooth, todos os trajes, fases e minigames na hora sem sobrescrever seu progresso salvo."));
+        unlockHint.setTextColor(Color.parseColor("#BBA99C"));
+        unlockHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        LinearLayout.LayoutParams uhLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        uhLp.topMargin = dp(2);
+        uhLp.bottomMargin = dp(4);
+        card.addView(unlockHint, uhLp);
+
         // Section: Mantenimiento
         addSectionHeader(card, tr("ACCIONES RÁPIDAS", "QUICK ACTIONS", "AÇÕES RÁPIDAS"));
         LinearLayout actionsRow = new LinearLayout(this);
@@ -994,7 +1013,7 @@ public class LauncherActivity extends Activity {
             ed.remove(KEY_LANG).remove(KEY_RES).remove(KEY_HZ).remove(KEY_INTERP).remove(KEY_GSTRUNC).remove(KEY_TEXFILTER)
               .remove(KEY_SHADOWS).remove(KEY_SHOW_FPS).remove(KEY_FX_DENSITY).remove(KEY_CAMERA).remove(KEY_TOUCH_CAM)
               .remove(KEY_TOUCH_CAM_SENS).remove(KEY_SKIP_LAUNCHER).remove(KEY_LOCKTOGGLE).remove(KEY_HUD_SHOW).remove(KEY_HUD_SCALE)
-              .remove(KEY_HUD_OPACITY).remove(KEY_FMV).remove(KEY_ANNOUNCER).remove(KEY_ENEMYBARS).apply();
+              .remove(KEY_HUD_OPACITY).remove(KEY_FMV).remove(KEY_ANNOUNCER).remove(KEY_ENEMYBARS).remove(KEY_UNLOCK_ALL).apply();
             Toast.makeText(this, tr("Ajustes restablecidos.", "Settings reset to defaults.", "Ajustes redefinidos."), Toast.LENGTH_SHORT).show();
             recreate();
         });
@@ -1106,6 +1125,116 @@ public class LauncherActivity extends Activity {
         parent.addView(row);
     }
 
+    private void addSensitivitySlider(LinearLayout parent) {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        float initial = 1.5f;
+        try {
+            initial = Float.parseFloat(prefs.getString(KEY_TOUCH_CAM_SENS, "1.5"));
+        } catch (Exception ignored) {
+        }
+        if (initial < 0.3f) initial = 0.3f;
+        if (initial > 4.0f) initial = 4.0f;
+
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hLp.topMargin = dp(8);
+        parent.addView(headerRow, hLp);
+
+        TextView labelTv = new TextView(this);
+        labelTv.setText(tr("Sensibilidad de Cámara Táctil", "Touch Camera Sensitivity", "Sensibilidade da Câmera Tátil"));
+        labelTv.setTextColor(Color.parseColor("#E0D6D0"));
+        labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        labelTv.setTypeface(Typeface.DEFAULT_BOLD);
+        headerRow.addView(labelTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView valChip = new TextView(this);
+        valChip.setTextColor(Color.parseColor("#FFE299"));
+        valChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        valChip.setTypeface(Typeface.DEFAULT_BOLD);
+        valChip.setPadding(dp(10), dp(3), dp(10), dp(3));
+        valChip.setBackground(roundedBox(Color.parseColor("#3B2418"), Color.parseColor("#D4A359"), 1, 8));
+        headerRow.addView(valChip);
+
+        final int initProg = Math.max(0, Math.min(37, Math.round((initial - 0.3f) * 10.0f)));
+        Runnable updateChip = () -> {
+            float cur = 1.5f;
+            try {
+                cur = Float.parseFloat(prefs.getString(KEY_TOUCH_CAM_SENS, "1.5"));
+            } catch (Exception ignored) {
+            }
+            String formatted = String.format(Locale.US, "%.1fx", cur);
+            if (Math.abs(cur - 1.5f) < 0.05f) {
+                valChip.setText(formatted + " (" + tr("Recom.", "Recom.", "Recom.") + ")");
+            } else {
+                valChip.setText(formatted);
+            }
+        };
+        updateChip.run();
+
+        LinearLayout sliderBox = new LinearLayout(this);
+        sliderBox.setOrientation(LinearLayout.VERTICAL);
+        sliderBox.setPadding(dp(10), dp(6), dp(10), dp(6));
+        sliderBox.setBackground(roundedBox(Color.parseColor("#241715"), Color.parseColor("#4A3430"), 1, 8));
+        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        boxLp.topMargin = dp(4);
+        boxLp.bottomMargin = dp(4);
+        parent.addView(sliderBox, boxLp);
+
+        SeekBar seekBar = new SeekBar(this);
+        seekBar.setMax(37); // 0.3x .. 4.0x in 0.1x steps
+        seekBar.setProgress(initProg);
+        seekBar.setProgressTintList(ColorStateList.valueOf(Color.parseColor("#E84435")));
+        seekBar.setThumbTintList(ColorStateList.valueOf(Color.parseColor("#E5A93C")));
+        seekBar.setProgressBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#5C433E")));
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                float val = 0.3f + (progress * 0.1f);
+                String strVal = String.format(Locale.US, "%.1f", val);
+                prefs.edit().putString(KEY_TOUCH_CAM_SENS, strVal).apply();
+                updateChip.run();
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar sb) { }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) { }
+        });
+        sliderBox.addView(seekBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout ticksRow = new LinearLayout(this);
+        ticksRow.setOrientation(LinearLayout.HORIZONTAL);
+        ticksRow.setPadding(dp(4), dp(2), dp(4), 0);
+        TextView minTv = new TextView(this);
+        minTv.setText(tr("0.3x (Lenta)", "0.3x (Slow)", "0.3x (Lenta)"));
+        minTv.setTextColor(Color.parseColor("#A89890"));
+        minTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        ticksRow.addView(minTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView midTv = new TextView(this);
+        midTv.setText("1.5x");
+        midTv.setGravity(Gravity.CENTER);
+        midTv.setTextColor(Color.parseColor("#D4A359"));
+        midTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        ticksRow.addView(midTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView maxTv = new TextView(this);
+        maxTv.setText(tr("4.0x (Rápida)", "4.0x (Fast)", "4.0x (Rápida)"));
+        maxTv.setGravity(Gravity.END);
+        maxTv.setTextColor(Color.parseColor("#A89890"));
+        maxTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+        ticksRow.addView(maxTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        sliderBox.addView(ticksRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
     private View buildAboutCard() {
         FrameLayout wrapper = new FrameLayout(this);
         int screenW = getResources().getDisplayMetrics().widthPixels;
@@ -1135,7 +1264,7 @@ public class LauncherActivity extends Activity {
         card.addView(h);
 
         TextView t = new TextView(this);
-        t.setText(tr("War of the Monsters — Port Nativo v1.2.0", "War of the Monsters — Native Port v1.2.0", "War of the Monsters — Port Nativo v1.2.0"));
+        t.setText(tr("War of the Monsters — Port Nativo v1.3.0", "War of the Monsters — Native Port v1.3.0", "War of the Monsters — Port Nativo v1.3.0"));
         t.setTextColor(Color.WHITE);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         t.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1148,21 +1277,21 @@ public class LauncherActivity extends Activity {
 
         TextView body = new TextView(this);
         body.setText(tr(
-                "• Arquitectura AOT v1.2: Recompilación estática ARM64 con batching GPU VtxStream y JobPool multi-hilo para evitar caídas en explosiones y combates 4P.\n" +
-                "• Cámara Limpia y Fijado R1: Orbital moderna sin tirones invasivos, con giro táctil en zona central segura y botón Fijar (R1) prioritario.\n" +
-                "• Perfiles de 1 Toque y FPS: Elige Gama Media, Equilibrado o Ultra desde la portada; activa contador de FPS + frame-time o exporta logs.\n" +
-                "• Cinemáticas y Guardado: Decodificador MPEG-2 (.PSS) integrado y escritura optimizada a memoria sin micro-tirones.\n" +
-                "• Salida Segura: Botón superior MENU (2 toques) o gesto Atrás para volver al Launcher al instante, más soporte Bluetooth/USB.",
-                "• AOT Architecture v1.2: Static ARM64 recompilation with GPU VtxStream batching & multi-thread JobPool to prevent drops in explosions and 4P brawls.\n" +
-                "• Clean Orbital Camera & R1 Lock-On: Smooth manual orbital view with safe center-zone touch swipe and reliable R1 target locking.\n" +
-                "• 1-Tap Profiles & Metrics: Pick Mid-Range, Balanced, or Ultra from the dashboard; toggle FPS + frame-time pill or export logs.\n" +
-                "• Cinematics & Saves: Built-in MPEG-2 (.PSS) decoder and debounced save-data syncing for hitch-free fights.\n" +
-                "• Easy Exit & Controllers: Top MENU dock (2 taps) or Back gesture returns cleanly to Launcher, plus full Bluetooth/USB gamepad support.",
-                "• Arquitetura AOT v1.2: Recompilação estática ARM64 com batching GPU VtxStream e JobPool multi-thread para evitar quedas em explosões e lutas 4P.\n" +
-                "• Câmera Limpa e Alvo R1: Câmera orbital suave com giro tátil seguro no centro da tela e trava de alvo R1 confiável.\n" +
-                "• Perfis em 1 Toque e FPS: Escolha Intermediário, Equilibrado ou Ultra no início; ative contador de FPS + ms ou exporte logs.\n" +
-                "• Cinemáticas e Saves: Decodificador MPEG-2 (.PSS) integrado e escrita de saves otimizada.\n" +
-                "• Saída Fácil e Controles: Barra MENU no topo (2 toques) ou Voltar retorna ao Launcher na hora, com suporte Bluetooth/USB."));
+                "• HUD Atómico Minimalista v1.3: Botones rediseñados con siluetas e íconos temáticos de Kaiju (garras, impacto, agarre, escudo Aegis y símbolos PS reales).\n" +
+                "• Botón ULTI Unificado: Un solo núcleo radiactivo — presiona y desliza izquierda (ESPECIAL) o derecha (RUGIDO), o tócalo para desplegar ambos.\n" +
+                "• Mods y Desbloqueo Opcional: Activa o desactiva 'Desbloquear Todo' desde Ajustes en cualquier momento sin sobrescribir tu progreso real.\n" +
+                "• Cámara Orbital + Slider: Control deslizante preciso (0.3x – 4.0x) de sensibilidad táctil y fijado R1 prioritario.\n" +
+                "• Motor AOT ARM64: Compilación estática nativa con batching GPU VtxStream, JobPool multi-hilo, FMVs MPEG-2 (.PSS) y mandos Bluetooth/USB.",
+                "• Minimalist Atomic HUD v1.3: Redesigned buttons with Kaiju-themed silhouettes & icons (claws, smash, grab, Aegis shield & real PS shape badges).\n" +
+                "• Unified ULTI Selector: Single radioactive core — press & slide left (SPECIAL) or right (ROAR), or tap to expand both wings.\n" +
+                "• Optional Unlock All Mod: Toggle 100% unlocks (Raptros, Zorgulon, Mecha Sweet Tooth, all skins & stages) anytime without overwriting your save.\n" +
+                "• Orbital Camera + Slider: Smooth sensitivity slider (0.3x – 4.0x) for touch swipe camera plus reliable R1 lock-on.\n" +
+                "• ARM64 AOT Engine: Static native recompilation with GPU VtxStream batching, multi-thread JobPool, MPEG-2 (.PSS) FMVs & Bluetooth/USB gamepads.",
+                "• HUD Atômico Minimalista v1.3: Botões redesenhados com silhuetas e ícones temáticos de Kaiju (garras, impacto, agarrão, escudo Aegis e símbolos PS reais).\n" +
+                "• Botão ULTI Unificado: Um único núcleo radioativo — pressione e deslize à esquerda (ESPECIAL) ou direita (RUGIDO), ou toque para abrir ambos.\n" +
+                "• Mod de Desbloqueio Opcional: Ative ou desative 'Desbloquear Tudo' nos Ajustes a qualquer momento sem sobrescrever seu progresso salvo.\n" +
+                "• Câmera Orbital + Slider: Controle deslizante preciso (0.3x – 4.0x) de sensibilidade tátil e trava de alvo R1.\n" +
+                "• Motor AOT ARM64: Recompilação estática nativa com batching GPU VtxStream, JobPool multi-thread, FMVs MPEG-2 (.PSS) e controles Bluetooth/USB."));
         body.setTextColor(Color.parseColor("#D6CBC5"));
         body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
@@ -1300,7 +1429,7 @@ public class LauncherActivity extends Activity {
                 if (os == null) throw new Exception("Cannot open output stream");
                 StringBuilder sb = new StringBuilder();
                 SharedPreferences p = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-                sb.append("=== War of the Monsters Native Android v1.2.0 Diagnostic Log ===\n");
+                sb.append("=== War of the Monsters Native Android v1.3.0 Diagnostic Log ===\n");
                 sb.append("Device: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL)
                   .append(" (").append(android.os.Build.HARDWARE).append(")\n");
                 sb.append("Android: ").append(android.os.Build.VERSION.RELEASE)
@@ -1314,6 +1443,7 @@ public class LauncherActivity extends Activity {
                   .append(" touchCam=").append(p.getString(KEY_TOUCH_CAM, "1"))
                   .append(" touchCamSens=").append(p.getString(KEY_TOUCH_CAM_SENS, "1.5"))
                   .append(" texFilter=").append(p.getString(KEY_TEXFILTER, "0"))
+                  .append(" unlockAll=").append(p.getString(KEY_UNLOCK_ALL, "0"))
                   .append(" lang=").append(p.getString(KEY_LANG, "es")).append("\n\n");
                 sb.append("=== logcat (last 600 lines) ===\n");
                 try {
@@ -1843,6 +1973,7 @@ public class LauncherActivity extends Activity {
             String hudOpacity = prefs.getString(KEY_HUD_OPACITY, "0.85");
             String announcer = prefs.getString(KEY_ANNOUNCER, "2");
             String enemyBars = prefs.getString(KEY_ENEMYBARS, "1");
+            String unlockAll = prefs.getString(KEY_UNLOCK_ALL, "0");
 
             // Cinemáticas .PSS con decodificador nativo o salto
             if ("1".equals(fmv)) {
@@ -1880,6 +2011,7 @@ public class LauncherActivity extends Activity {
             // Gameplay & Audio
             envBundle.putString("WOTM_ANNOUNCER", announcer);
             envBundle.putString("WOTM_ENEMYBARS", enemyBars);
+            envBundle.putString("WOTM_UNLOCK_ALL", "1".equals(unlockAll) ? "1" : "0");
             envBundle.putString("WOTM_NATSEL", "0"); // Pantalla auténtica original de selección de monstruos PS2
 
             // Also mirror locally in case same-process fallback is ever used

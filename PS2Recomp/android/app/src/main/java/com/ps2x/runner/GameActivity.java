@@ -75,39 +75,10 @@ public class GameActivity extends NativeActivity {
         applyEnvFromIntent(getIntent());
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        WindowManager.LayoutParams lp = getWindow().getAttributes();
-        if (Build.VERSION.SDK_INT >= 28) {
-            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        }
-        // Step 120Hz/90Hz panels down to native 60Hz VSync (cuts AMOLED panel + SurfaceFlinger power & eliminates 120->60 judder)
-        lp.preferredRefreshRate = 60.0f;
-        if (Build.VERSION.SDK_INT >= 23) {
-            try {
-                Display display = getWindowManager().getDefaultDisplay();
-                if (display != null) {
-                    Display.Mode current = display.getMode();
-                    Display.Mode best60 = null;
-                    float bestDiff = 999.0f;
-                    for (Display.Mode m : display.getSupportedModes()) {
-                        if (m.getPhysicalWidth() == current.getPhysicalWidth()
-                                && m.getPhysicalHeight() == current.getPhysicalHeight()) {
-                            float diff = Math.abs(m.getRefreshRate() - 60.0f);
-                            if (diff < 2.5f && diff < bestDiff) {
-                                bestDiff = diff;
-                                best60 = m;
-                            }
-                        }
-                    }
-                    if (best60 != null) {
-                        lp.preferredDisplayModeId = best60.getModeId();
-                    }
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        getWindow().setAttributes(lp);
+        applyPreferredDisplayMode();
 
         super.onCreate(savedInstanceState);
+        applyPreferredDisplayMode();
         hideSystemUI();
 
         try {
@@ -134,6 +105,7 @@ public class GameActivity extends NativeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         applyEnvFromIntent(intent);
+        applyPreferredDisplayMode();
         if (currentHolder != null) {
             applySurfaceFrameRate(currentHolder);
         }
@@ -203,6 +175,43 @@ public class GameActivity extends NativeActivity {
         applySurfaceFrameRate(holder);
     }
 
+    private void applyPreferredDisplayMode() {
+        try {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            if (Build.VERSION.SDK_INT >= 28) {
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+            // Step 120Hz/90Hz panels down to native 60Hz VSync (eliminates 120->60 judder on HyperOS & saves AMOLED power)
+            lp.preferredRefreshRate = 60.0f;
+            if (Build.VERSION.SDK_INT >= 23) {
+                Display display = (Build.VERSION.SDK_INT >= 30) ? getDisplay() : null;
+                if (display == null) {
+                    display = getWindowManager().getDefaultDisplay();
+                }
+                if (display != null) {
+                    Display.Mode current = display.getMode();
+                    Display.Mode best60 = null;
+                    float bestDiff = 999.0f;
+                    for (Display.Mode m : display.getSupportedModes()) {
+                        if (m.getPhysicalWidth() == current.getPhysicalWidth()
+                                && m.getPhysicalHeight() == current.getPhysicalHeight()) {
+                            float diff = Math.abs(m.getRefreshRate() - 60.0f);
+                            if (diff < 2.5f && diff < bestDiff) {
+                                bestDiff = diff;
+                                best60 = m;
+                            }
+                        }
+                    }
+                    if (best60 != null) {
+                        lp.preferredDisplayModeId = best60.getModeId();
+                    }
+                }
+            }
+            getWindow().setAttributes(lp);
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void applySurfaceFrameRate(SurfaceHolder holder) {
         if (Build.VERSION.SDK_INT >= 30 && holder != null) {
             try {
@@ -231,6 +240,10 @@ public class GameActivity extends NativeActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        applyPreferredDisplayMode();
+        if (currentHolder != null) {
+            applySurfaceFrameRate(currentHolder);
+        }
         hideSystemUI();
         try {
             nativeSetPaused(false);
@@ -242,6 +255,7 @@ public class GameActivity extends NativeActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
+            applyPreferredDisplayMode();
             hideSystemUI();
         }
     }

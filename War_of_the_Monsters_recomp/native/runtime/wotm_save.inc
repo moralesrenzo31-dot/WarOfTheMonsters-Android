@@ -33,6 +33,9 @@ std::atomic<uint32_t> g_wotmSaveCount{0};
 uint32_t wotmMultiCostume(int player);   // wotm_split4.inc: traje dos jogadores 3 e 4
 // wotm_padsel.inc: save co-op carregado (n jogadores, os 2..n em sel/costume/lives) espera a escolha de controles; n 0 desarma
 void wotmCoopLoadArm(int n, const uint32_t *sel, const uint32_t *costume, const uint32_t *lives);
+#ifdef __ANDROID__
+uint32_t ps2AndroidLiveSettingsSeq();
+#endif
 
 namespace wotm_save
 {
@@ -673,6 +676,39 @@ namespace wotm_save
         return s;
     }
 
+    // Opcao "Desbloquear Tudo" do launcher (WOTM_UNLOCK_ALL=1): libera entradas 0..46 apenas em memoria,
+    // preservando o progresso real de destraves no save.json para poder ligar/desligar a qualquer momento.
+    constexpr uint64_t kNewSaveOpen = 0x333333330ull;   // bit i = entrada i aberta num save novo
+    bool g_unlockAllActive = false;
+    uint32_t g_unlockLiveSeq = 0u;
+
+    bool unlockAllEnv()
+    {
+        const char *e = std::getenv("WOTM_UNLOCK_ALL");
+        return e && (e[0] == '1' || e[0] == 't' || e[0] == 'T');
+    }
+
+    void applyUnlockAllOverlay(uint8_t *rdram, bool open)
+    {
+        if (open)
+        {
+            for (uint32_t i = 0; i < 47; ++i)
+                w32(rdram, wotm::sym::monsterSelectMode + i * kSelStride + kSelState, 1u);
+            return;
+        }
+        Value j;
+        std::vector<uint8_t> b;
+        if (loadJson(j) && j.get("unlocks") && ramToBlock(rdram, b))
+        {
+            jsonToSettings(j, b);
+            for (uint32_t i = 0; i < 47; ++i)
+                w32(rdram, wotm::sym::monsterSelectMode + i * kSelStride + kSelState, rd(b, 0x28 + i * 4));
+            return;
+        }
+        for (uint32_t i = 0; i < 47; ++i)
+            w32(rdram, wotm::sym::monsterSelectMode + i * kSelStride + kSelState, ((kNewSaveOpen >> i) & 1u) ? 1u : 0u);
+    }
+
     // RAM -> JSON. Sem `options`, so tokens e destraves (as opcoes do arquivo ficam: o menu de opcoes pode estar com valores ainda
     // nao aceitos). sweetTooth 0 ou 1 reescreve unlocks.mechaSweetTooth (que vale mais que o agamo.skins[3]); -1 deixa como esta.
     void ramToJson(const uint8_t *rdram, bool options, const char *why, int sweetTooth = -1)
@@ -696,9 +732,20 @@ namespace wotm_save
         const Value *oldOpt = j.get("options");
         const bool keepOpt = !options && oldOpt;
         const Value kept = keepOpt ? *oldOpt : Value();
+        const bool preserveUnlocks = (sweetTooth < 0) && (g_unlockAllActive || unlockAllEnv());
+        const Value *oldUn = preserveUnlocks ? j.get("unlocks") : nullptr;
+        const bool keepUn = oldUn != nullptr;
+        const Value keptUn = keepUn ? *oldUn : Value();
+        if (preserveUnlocks && !keepUn)
+        {
+            for (uint32_t i = 0; i < 47; ++i)
+                wr(b, 0x28 + i * 4, ((kNewSaveOpen >> i) & 1u) ? 1u : 0u);
+        }
         settingsToJson(b, j);
         if (keepOpt)
             j.at("options") = kept;
+        if (keepUn)
+            j.at("unlocks") = keptUn;
         if (sweetTooth >= 0)
             j.at("unlocks").at("mechaSweetTooth") = Value::boolean(sweetTooth != 0);
         saveJson(j, why);
@@ -717,6 +764,15 @@ namespace wotm_save
         {
             jsonToSettings(j, b);
             blockToRam(rdram, b);
+        }
+#ifdef __ANDROID__
+        g_unlockLiveSeq = ::ps2AndroidLiveSettingsSeq();
+#endif
+        g_unlockAllActive = unlockAllEnv();
+        if (g_unlockAllActive)
+        {
+            applyUnlockAllOverlay(rdram, true);
+            std::fprintf(stderr, "[wotm] save: WOTM_UNLOCK_ALL=1 ativo (todos monstros, trajes e fases liberados sem alterar save.json)\n");
         }
         g_snap = snapOf(rdram);
         afterMc(rdram);   // so a linha do log; os binarios nao mudaram
@@ -1469,7 +1525,7 @@ namespace wotm_save
     }
 
     // Uma vez por quadro (sceGsSyncV): tokens ou destraves mudaram fora de uma gravacao -> JSON (so eles).
-    void poll(const uint8_t *rdram)
+    void poll(uint8_t *rdram)
     {
         ++g_vsyncs;
         // Selecao de monstro (telas 3, 6, 7, 17, 18, 19): outra aventura vai comecar; o nome da skin ausente do slot carregado sai
@@ -1484,6 +1540,23 @@ namespace wotm_save
             }
         if (!g_snap.valid)
             return;
+#ifdef __ANDROID__
+        {
+            const uint32_t curSeq = ::ps2AndroidLiveSettingsSeq();
+            if (curSeq != g_unlockLiveSeq)
+            {
+                g_unlockLiveSeq = curSeq;
+                const bool want = unlockAllEnv();
+                if (want != g_unlockAllActive)
+                {
+                    g_unlockAllActive = want;
+                    applyUnlockAllOverlay(rdram, want);
+                    g_snap = snapOf(rdram);
+                    std::fprintf(stderr, "[wotm] save: WOTM_UNLOCK_ALL atualizado ao vivo -> %d\n", want ? 1 : 0);
+                }
+            }
+        }
+#endif
         const Snap now = snapOf(rdram);
         if (now.valid && !(now == g_snap))
         {
@@ -1606,7 +1679,6 @@ namespace wotm_save
     // Aba CHEATS do painel: abre as entradas 0..46 (a 47 nenhum codigo le) ou volta ao destrave de um save novo, o state do ELF
     // (trajes 1 e 2 de Togera, Preytor, Congar, Robo-47, Agamo, Ultra-V, Magmo e Kineticlops). Os tokens ficam. Sem o JSON, so a RAM
     // (o jogo grava no cartao quando grava as opcoes). Devolve quantas entradas mudaram.
-    constexpr uint64_t kNewSaveOpen = 0x333333330ull;   // bit i = entrada i aberta num save novo
     int setAllUnlocks(uint8_t *rdram, bool open)
     {
         int changed = 0;

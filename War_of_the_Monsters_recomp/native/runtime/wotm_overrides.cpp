@@ -82,9 +82,11 @@ void wotmMainMenuInstall(PS2Runtime &runtime);   // wotm_mainmenu.inc: menu prin
 void wotmBoot(const char *fmt, ...);   // wotm_live.inc: etapa do boot no log e na tela preta (nada depois do primeiro filme)
 #if defined(__ANDROID__)
 bool ps2AndroidIsPaused();
+uint32_t ps2AndroidLiveSettingsSeq();
 #else
 inline bool ps2AndroidIsPaused() { return false; }
 #endif
+extern std::atomic<int> g_wotmActiveFxSystems;
 
 // Trapacas de debug: a janela (menu F1, wotm_live.inc) escreve, a thread do EE (monsterUpdateCheats) le. Bits em wotm_cheats.h.
 #include "wotm_cheats.h"
@@ -1695,19 +1697,60 @@ namespace
         const uint32_t p = GPR_U32(ctx, 4) & 0x1FFFFFFFu;
         if (ctx->pc == kParticleEmit && p >= 0x1000u && p + kPtMax + 4 <= PS2_RAM_SIZE)
         {
-            const float cum = emitF(rdram, p + kPtEmit + kEmitCumRate);
-            const int32_t num = static_cast<int32_t>(FAST_READ32(p + kPtNum)), mx = static_cast<int32_t>(FAST_READ32(p + kPtMax));
+            float cum = emitF(rdram, p + kPtEmit + kEmitCumRate);
+            int32_t num = static_cast<int32_t>(FAST_READ32(p + kPtNum)), mx = static_cast<int32_t>(FAST_READ32(p + kPtMax));
             const bool badCum = !(cum >= 0.f && cum < 65536.f), badNum = num < 0 || (mx >= 0 && num > mx);
             if (badCum)
             {
-                const float zero = 0.f;
-                std::memcpy(rdram + p + kPtEmit + kEmitCumRate, &zero, 4);
+                cum = 0.f;
+                std::memcpy(rdram + p + kPtEmit + kEmitCumRate, &cum, 4);
             }
             if (badNum)
-                FAST_WRITE32(p + kPtNum, static_cast<uint32_t>(num < 0 ? 0 : mx));
+            {
+                num = num < 0 ? 0 : mx;
+                FAST_WRITE32(p + kPtNum, static_cast<uint32_t>(num));
+            }
             if ((badCum || badNum) && g_emitFixes < 8 && ++g_emitFixes)
                 std::fprintf(stderr, "[wotm] particleEmit fxId %u: acumulado %g e %d/%d particulas corrigidos\n", FAST_READ32(p + kPtEmit + kEmitFxId), cum,
                              num, mx);
+#if defined(__ANDROID__)
+            // Under WOTM_FX_DENSITY=0 ("Optimizado"), cap redundant overlapping cloud/explosion/rubble particles AT THE SOURCE
+            // so 4-monster ULTI + building destruction brawls don't choke EE particleMove/packetBuild or mobile GPU overdraw.
+            static uint32_t s_fxSeq = ~0u;
+            static bool s_optFx = true;
+            const uint32_t curSeq = ::ps2AndroidLiveSettingsSeq();
+            if (curSeq != s_fxSeq)
+            {
+                s_fxSeq = curSeq;
+                const char *e = std::getenv("WOTM_FX_DENSITY");
+                s_optFx = (e && (e[0] == '0' || e[0] == 'h' || e[0] == 'H'));
+            }
+            if (s_optFx && mx > 12 && cum > 0.f)
+            {
+                const uint32_t ftype = FAST_READ32(p + 0x2E90u); // vis.attribs (FxType)
+                // Only throttle pure visual burst/cloud/rubble emitters (never beams, arcs, sprines, wake, peds)
+                const bool visualCloud = (ftype == 3u || ftype == 4u || ftype == 6u || ftype == 13u || ftype == 15u);
+                if (visualCloud)
+                {
+                    const int activeSys = ::g_wotmActiveFxSystems.load(std::memory_order_relaxed);
+                    int cap = (activeSys >= 32) ? std::max(10, std::min(34, mx / 3))
+                            : (activeSys >= 18) ? std::max(14, std::min(52, mx / 2))
+                                                : std::max(22, (mx * 3) / 4);
+                    if (num >= cap)
+                    {
+                        const float zero = 0.f;
+                        std::memcpy(rdram + p + kPtEmit + kEmitCumRate, &zero, 4);
+                        ctx->pc = GPR_U32(ctx, 31);
+                        return;
+                    }
+                    const float room = static_cast<float>(cap - num);
+                    if (cum > room)
+                    {
+                        std::memcpy(rdram + p + kPtEmit + kEmitCumRate, &room, 4);
+                    }
+                }
+            }
+#endif
         }
         g_origParticleEmit(rdram, ctx, runtime);
     }

@@ -228,6 +228,57 @@ static void hook_waitVu1(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
 // mede a duracao real da logica, como no PS2 (2 fields, rate 30, na luta).
 extern uint32_t g_wotmFreeSpinPc, g_wotmFreeSpinZero[2];
 static PS2Runtime::RecompiledFunction g_particleDraw = nullptr;
+#if defined(__ANDROID__)
+static PS2Runtime::RecompiledFunction g_origAddFlare = nullptr;
+static PS2Runtime::RecompiledFunction g_origTestFlareZ = nullptr;
+static PS2Runtime::RecompiledFunction g_origHierShadow = nullptr;
+static PS2Runtime::RecompiledFunction g_origPsObjectCull = nullptr;
+static void hook_addFlareAndroid(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    if (g_wotmVu1Tap && g_origAddFlare)
+    {
+        g_origAddFlare(rdram, ctx, runtime);
+        return;
+    }
+    ctx->pc = GPR_U32(ctx, 31);
+}
+static void hook_testFlareZAndroid(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    if (g_wotmVu1Tap && g_origTestFlareZ)
+    {
+        g_origTestFlareZ(rdram, ctx, runtime);
+        return;
+    }
+    const uint32_t v = GPR_U32(ctx, 4) & 1u;
+    WRITE32(wotm::sym::lensFlareIndex + 4u * v, 0u);
+    ctx->pc = GPR_U32(ctx, 31);
+}
+static void hook_hierShadowAndroid(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    if (g_wotmVu1Tap && g_origHierShadow)
+    {
+        g_origHierShadow(rdram, ctx, runtime);
+        return;
+    }
+    // Native renderer collects shadow blockers directly from psBlkLst; skip redundant PS2 VU1 psBlkDma traversal.
+    WRITE32(wotm::sym::psBlkIdx, 0u);
+    WRITE32(wotm::sym::psBlkDma + 0u, 0x70000000u);
+    WRITE32(wotm::sym::psBlkDma + 4u, 0u);
+    WRITE32(wotm::sym::psBlkDma + 8u, 0u);
+    WRITE32(wotm::sym::psBlkDma + 12u, 0u);
+    ctx->pc = GPR_U32(ctx, 31);
+}
+static void hook_psObjectCullAndroid(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+{
+    if (g_wotmVu1Tap && g_origPsObjectCull)
+    {
+        g_origPsObjectCull(rdram, ctx, runtime);
+        return;
+    }
+    // Native drawShadows() does its own receiver culling; skip per-object PS2 shadow-receiver DMA loops.
+    ctx->pc = GPR_U32(ctx, 31);
+}
+#endif
 static void hook_particleDraw(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
 {
     // Quadro amostrado pela checagem VU1 x nativo: o fim do hier deixa o ultimo pacote (a OT de alfa com os objetos que a travessia
@@ -409,6 +460,19 @@ int main(int argc, char *argv[])
                 g_wotmFreeSpinZero[1] = wotm::sym::objsInAlphaPacket;   // objsInAlphaPacket
                 if ((g_particleDraw = runtime.lookupFunction(wotm::fn::particleDraw__Fi)))
                     runtime.registerFunction(wotm::fn::particleDraw__Fi, hook_particleDraw);
+#if defined(__ANDROID__)
+                if (std::getenv("WOTM_FLARE") == nullptr)
+                {
+                    if ((g_origAddFlare = runtime.lookupFunction(wotm::fn::particleAddLensFlareToList__FP13_ParticleTypei)))
+                        runtime.registerFunction(wotm::fn::particleAddLensFlareToList__FP13_ParticleTypei, hook_addFlareAndroid);
+                    if ((g_origTestFlareZ = runtime.lookupFunction(wotm::fn::particleLensFlareTestZbuffer__Fi)))
+                        runtime.registerFunction(wotm::fn::particleLensFlareTestZbuffer__Fi, hook_testFlareZAndroid);
+                }
+                if ((g_origHierShadow = runtime.lookupFunction(wotm::fn::hierShadow__Fii)))
+                    runtime.registerFunction(wotm::fn::hierShadow__Fii, hook_hierShadowAndroid);
+                if ((g_origPsObjectCull = runtime.lookupFunction(wotm::fn::psObjectCull)))
+                    runtime.registerFunction(wotm::fn::psObjectCull, hook_psObjectCullAndroid);
+#endif
             }
             std::cout << "[hook] VU1/DMA do VIF1 cortados (rtWaitForVu1, hierFlushObjQ"
                       << (g_wotmFreeSpinPc ? "; sem espera em particleDraw)" : ")") << std::endl;

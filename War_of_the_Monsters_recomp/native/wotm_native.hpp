@@ -181,6 +181,23 @@ inline M4 mul(const M4 &a, const M4 &b) {
     return r;
 }
 
+// Fast affine composition for row-vector xform(b, xform(a, v)): column 3 unused by xform().
+inline M4 mulAffine(const M4 &a, const M4 &b) {
+    M4 r{};
+    for (int i = 0; i < 3; ++i) {
+        const float a0 = a.m[i][0], a1 = a.m[i][1], a2 = a.m[i][2];
+        r.m[i][0] = a0 * b.m[0][0] + a1 * b.m[1][0] + a2 * b.m[2][0];
+        r.m[i][1] = a0 * b.m[0][1] + a1 * b.m[1][1] + a2 * b.m[2][1];
+        r.m[i][2] = a0 * b.m[0][2] + a1 * b.m[1][2] + a2 * b.m[2][2];
+    }
+    const float t0 = a.m[3][0], t1 = a.m[3][1], t2 = a.m[3][2];
+    r.m[3][0] = t0 * b.m[0][0] + t1 * b.m[1][0] + t2 * b.m[2][0] + b.m[3][0];
+    r.m[3][1] = t0 * b.m[0][1] + t1 * b.m[1][1] + t2 * b.m[2][1] + b.m[3][1];
+    r.m[3][2] = t0 * b.m[0][2] + t1 * b.m[1][2] + t2 * b.m[2][2] + b.m[3][2];
+    r.m[3][3] = 1.f;
+    return r;
+}
+
 inline M4 translateM(float x, float y, float z) {
     M4 r = ident();
     r.m[3][0] = x; r.m[3][1] = y; r.m[3][2] = z;
@@ -1695,6 +1712,37 @@ public:
     void collectShadows(const Ram &ram) {
         shadows.clear();
         if (noShadowFlag().load(std::memory_order_relaxed) || !ram.u32(addr::psShadowOn)) return;
+#if defined(__ANDROID__)
+        // Pre-sort valid blocker candidates by distance to eye BEFORE walking their hierarchies on the EE thread.
+        const size_t maxBlockers = Particles::halfDensityFx() ? 2u : 4u;
+        struct BlkCand { int index; uint32_t e, cs; float origin[3]; float d2; };
+        BlkCand cands[10];
+        int nCand = 0;
+        for (int i = 0; i < 10; ++i) {
+            const uint32_t e = addr::psBlkLst + 0x30 * uint32_t(i);
+            const uint32_t cs = ram.u32(e + 0x10);
+            if (ram.u16(e + 0x2E) != 1 || !ram.ok(cs, 0xB0) || !ram.u8(cs + 0xC) || !(ram.u8(cs + 0xE) & 1)) continue;
+            BlkCand &c = cands[nCand++];
+            c.index = i; c.e = e; c.cs = cs;
+            for (int a = 0; a < 3; ++a) c.origin[a] = ram.f32(cs + 0x10 + 4 * a);
+            if (eyeOk_) {
+                const float dx = c.origin[0] - eye_[0], dy = c.origin[1] - eye_[1], dz = c.origin[2] - eye_[2];
+                c.d2 = dx * dx + dy * dy + dz * dz;
+            } else {
+                c.d2 = float(i);
+            }
+        }
+        if (eyeOk_ && nCand > 1) {
+            std::stable_sort(cands, cands + nCand, [](const BlkCand &a, const BlkCand &b) { return a.d2 < b.d2; });
+        }
+        for (int ci = 0; ci < nCand && shadows.size() < maxBlockers; ++ci) {
+            const int i = cands[ci].index;
+            const uint32_t e = cands[ci].e;
+            const uint32_t cs = cands[ci].cs;
+            ShadowBlocker b;
+            b.index = i;
+            for (int c = 0; c < 3; ++c) b.origin[c] = cands[ci].origin[c];
+#else
         for (int i = 0; i < 10; ++i) {
             const uint32_t e = addr::psBlkLst + 0x30 * uint32_t(i);
             const uint32_t cs = ram.u32(e + 0x10);
@@ -1702,6 +1750,7 @@ public:
             ShadowBlocker b;
             b.index = i;
             for (int c = 0; c < 3; ++c) b.origin[c] = ram.f32(cs + 0x10 + 4 * c);
+#endif
             const uint32_t rp = ram.u32(e + 0x20);   // &raio da esfera do no raiz (GROUP) do cs; 0 se o no nao e GROUP
             const float r = rp ? ram.f32(rp) : 0.f;
             b.extent = (r > 1.f && r < 5000.f ? r : 80.f) * 1.1f;
@@ -1731,21 +1780,6 @@ public:
             std::sort(b.casterNodes.begin(), b.casterNodes.end());
             if (!b.casters.empty()) shadows.push_back(std::move(b));
         }
-#if defined(__ANDROID__)
-        // Cap active projected shadow blockers on mobile (closest to camera kept) so 4-monster brawls don't stall CPU/GPU.
-        const size_t maxBlockers = Particles::halfDensityFx() ? 2u : 4u;
-        if (shadows.size() > maxBlockers) {
-            if (eyeOk_) {
-                auto d2Eye = [&](const ShadowBlocker &b) {
-                    const float dx = b.origin[0] - eye_[0], dy = b.origin[1] - eye_[1], dz = b.origin[2] - eye_[2];
-                    return dx * dx + dy * dy + dz * dz;
-                };
-                std::stable_sort(shadows.begin(), shadows.end(),
-                                 [&](const ShadowBlocker &a, const ShadowBlocker &b) { return d2Eye(a) < d2Eye(b); });
-            }
-            shadows.resize(maxBlockers);
-        }
-#endif
     }
 
     // Desenha as sombras sobre os objetos ja desenhados (depois dos opacos, antes dos translucidos).
@@ -1774,6 +1808,32 @@ public:
         static const bool noStream = std::getenv("WOTM_NOVTXSTREAM") != nullptr;
         const bool useStream = !noStream && vs_.ok();
         if (useStream) {
+            // Pre-filter static shadow receivers once across all blockers (avoids repeated mesh() lookups & RAM reads per blocker).
+            struct ShadowRcv {
+                const DrawItem *it;
+                const MeshData *md;
+                float c[3];
+                float rad;
+                float invFz;
+                bool fudge;
+            };
+            static thread_local std::vector<ShadowRcv> rcvs;
+            rcvs.clear();
+            for (const DrawItem &it : items) {
+                if (it.animPkt) continue;
+                if (ram.u16(it.node + 0xC) & 0x260) continue;
+                const MeshData *md = mesh(ram, it.node);
+                if (!md || !md->valid || md->skinned || md->tris.empty()) continue;
+                ShadowRcv r;
+                r.it = &it;
+                r.md = md;
+                xform(it.m, ram.f32(it.node + 0x10), ram.f32(it.node + 0x14), ram.f32(it.node + 0x18), r.c);
+                r.rad = std::fabs(ram.f32(it.node + 0x1C));
+                const float fz = ram.f32(it.node + 0x28);
+                r.fudge = it.cs != 0 && eyeOk_ && fz > 0.5f && fz < 2.f && fz != 1.f;
+                r.invFz = r.fudge ? (1.f / fz) : 1.f;
+                rcvs.push_back(r);
+            }
             // Default rlgl shader (0u) has zero discard/fog/GS ALU and blends black coverage alpha cleanly in a single VtxStream flush.
             vs_.setShader(0u, nullptr);
             for (size_t k = 0; k < shadows.size(); ++k) {
@@ -1794,34 +1854,25 @@ public:
                     h = (d0 * L[0] + d1 * L[1] + d2 * L[2]) * invE;
                 };
                 bool began = false;
-                for (const DrawItem &it : items) {
-                    if (it.animPkt) continue;   // animated characters never act as static terrain shadow receivers
+                for (const ShadowRcv &rcv : rcvs) {
+                    const DrawItem &it = *rcv.it;
                     if (it.cs != b.shadowCs) continue;
-                    if (ram.u16(it.node + 0xC) & 0x260) continue;
                     if (std::binary_search(b.casterNodes.begin(), b.casterNodes.end(), it.node)) continue;
-                    float c[3];
-                    xform(it.m, ram.f32(it.node + 0x10), ram.f32(it.node + 0x14), ram.f32(it.node + 0x18), c);
-                    const float rad = std::fabs(ram.f32(it.node + 0x1C));
                     float u, v, h;
-                    lightUV(c, u, v, h);
-                    const float rr = rad * invE;
+                    lightUV(rcv.c, u, v, h);
+                    const float rr = rcv.rad * invE;
                     if (!(std::isfinite(u) && std::isfinite(rr)) || u * u + v * v > (1.5f + rr) * (1.5f + rr) || h - rr > 0.5f) continue;
-                    const MeshData *md = mesh(ram, it.node);
-                    if (!md || !md->valid || md->skinned || md->tris.empty()) continue;
-                    const float fz = ram.f32(it.node + 0x28);
-                    const bool fudge = it.cs != 0 && eyeOk_ && fz > 0.5f && fz < 2.f && fz != 1.f;
-                    const float invFz = fudge ? (1.f / fz) : 1.f;
                     // Hoist shadow-pull vector once per receiver object instead of sqrt() per vertex.
                     float pull[3] = {0.f, 0.f, 0.f};
                     if (eyeOk_) {
-                        const float dx = eye_[0] - c[0], dy = eye_[1] - c[1], dz = eye_[2] - c[2];
+                        const float dx = eye_[0] - rcv.c[0], dy = eye_[1] - rcv.c[1], dz = eye_[2] - rcv.c[2];
                         const float dl = std::sqrt(dx * dx + dy * dy + dz * dz);
                         if (dl > 1e-3f) {
                             const float s = std::min(kShadowPullMax, dl * kShadowPull) / dl;
                             pull[0] = dx * s; pull[1] = dy * s; pull[2] = dz * s;
                         }
                     }
-                    const auto &t = md->tris;
+                    const auto &t = rcv.md->tris;
                     for (size_t ti = 0; ti + 2 < t.size(); ti += 3) {
                         float p[3][3], tu[3], tv[3], th[3];
                         for (int i = 0; i < 3; ++i) {
@@ -1836,10 +1887,10 @@ public:
                         for (int i = 0; i < 3; ++i) {
                             const float fade = th[i] < 0.15f ? 1.f : std::max(0.f, 1.f - (th[i] - 0.15f) * (1.f / 0.35f));
                             float q0 = p[i][0], q1 = p[i][1], q2 = p[i][2];
-                            if (fudge) {
-                                q0 = eye_[0] + (q0 - eye_[0]) * invFz;
-                                q1 = eye_[1] + (q1 - eye_[1]) * invFz;
-                                q2 = eye_[2] + (q2 - eye_[2]) * invFz;
+                            if (rcv.fudge) {
+                                q0 = eye_[0] + (q0 - eye_[0]) * rcv.invFz;
+                                q1 = eye_[1] + (q1 - eye_[1]) * rcv.invFz;
+                                q2 = eye_[2] + (q2 - eye_[2]) * rcv.invFz;
                             }
                             vs_.color(255, 255, 255, uint8_t(255.f * inten * fade));
                             vs_.texcoord(tu[i] * 0.5f + 0.5f, tv[i] * 0.5f + 0.5f);
@@ -1987,20 +2038,26 @@ public:
     template <class F> void forEachTriPos(const Ram &ram, const DrawItem &it, F &&f) {
         const MeshData *md = mesh(ram, it.node);
         if (!md || !md->valid) return;
+        const auto &t = md->tris;
+        if (t.empty()) return;
         std::vector<M4> tmp;
         const M4 *pm = nullptr;
         if (md->skinned) {
             if (it.pal && it.pal->size() >= 32) pm = it.pal->data();
             else if (const uint32_t pal = palette(ram, it)) {
+                tmp.reserve(32);
                 for (uint32_t s = 0; s < 32; ++s) tmp.push_back(readM4(ram, pal + 0x10 + 0x40 * s));
                 pm = tmp.data();
             }
         }
-        const auto &t = md->tris;
+        M4 comb[32];
+        if (pm) {
+            for (int s = 0; s < 32; ++s) comb[s] = mulAffine(pm[s], it.m);
+        }
         float p[3][3];
         for (size_t k = 0; k + 2 < t.size(); k += 3) {
             for (int c = 0; c < 3; ++c) {
-                if (pm) skinVertexPM(pm, it.m, t[k + c], p[c]);
+                if (pm) skinVertexComb(comb, t[k + c], p[c]);
                 else xform(it.m, t[k + c].x, t[k + c].y, t[k + c].z, p[c]);
             }
             f(p);
@@ -2049,13 +2106,17 @@ public:
     // e os membros andam algumas decimas de unidade de uma vista para outra no mesmo quadro: a chave exata quase nunca batia.
     bool shadowNear(const ShadowCacheEntry &e, const ShadowBlocker &b, const float R[3]) const {
 #if defined(__ANDROID__)
-        // Staggered 30 Hz silhouette updates per monster on Android (half the CPU rasterization & glTexSubImage2D sync stalls;
-        // projection still tracks live 60 FPS b.origin smoothly every frame).
-        if (e.redraw != ~0ull && e.redraw <= redrawId && (redrawId - e.redraw) == 1 &&
-            ((redrawId + uint64_t(b.index < 0 ? 0 : b.index)) & 1u) != 0u &&
-            e.index == b.index && e.nodes.size() == b.casters.size() &&
-            std::fabs(e.extent - b.extent) <= 0.08f * b.extent) {
-            return true;
+        // Staggered silhouette updates on Android (30 Hz for 1-2 blockers, 20 Hz for 3+ blockers).
+        // Shadow projection still tracks live 60 FPS b.origin smoothly every frame.
+        const uint64_t period = shadows.size() >= 3u ? 3u : 2u;
+        if (e.redraw != ~0ull && e.redraw <= redrawId) {
+            const uint64_t age = redrawId - e.redraw;
+            const bool due = ((redrawId + uint64_t(b.index < 0 ? 0 : b.index)) % period) == 0u;
+            if (age < period && !due &&
+                e.index == b.index && e.nodes.size() == b.casters.size() &&
+                std::fabs(e.extent - b.extent) <= 0.10f * b.extent) {
+                return true;
+            }
         }
 #endif
         if (e.redraw != redrawId || e.index != b.index || e.nodes.size() != b.casters.size()) return false;
@@ -2082,13 +2143,37 @@ public:
         ++shadowTick_;
         static const bool slogTex = std::getenv("WOTM_SHADOWLOG") != nullptr;
         static const bool noReuse = std::getenv("WOTM_SHADOWNOCACHE") != nullptr;   // diagnostico: refaz toda silhueta (como antes)
+#if defined(__ANDROID__)
+        if (shadowRebuildRedraw_ != redrawId) {
+            shadowRebuildRedraw_ = redrawId;
+            shadowRebuildsThisRedraw_ = 0;
+        }
+        ShadowCacheEntry *budgetFallback = nullptr;
+#endif
         if (cacheable && !slogTex && !noReuse)
-            for (ShadowCacheEntry &e : shadowCache_)
+            for (ShadowCacheEntry &e : shadowCache_) {
                 if (e.tex.id && (e.key == key || shadowNear(e, b, R))) {
                     e.used = shadowTick_;
                     if (drawProfOn()) ++drawProf().shadowHit;
                     return e.tex.id;
                 }
+#if defined(__ANDROID__)
+                if (e.tex.id && e.index == b.index && e.nodes.size() == b.casters.size() &&
+                    std::fabs(e.extent - b.extent) <= 0.15f * b.extent &&
+                    e.redraw != ~0ull && e.redraw <= redrawId && (redrawId - e.redraw) <= 4u) {
+                    if (!budgetFallback || e.redraw > budgetFallback->redraw) budgetFallback = &e;
+                }
+#endif
+            }
+#if defined(__ANDROID__)
+        // Cap software shadow rebuilds + glTexSubImage2D sync uploads to at most 1 per frame when cached silhouettes exist.
+        if (budgetFallback && shadowRebuildsThisRedraw_ >= 1) {
+            budgetFallback->used = shadowTick_;
+            if (drawProfOn()) ++drawProf().shadowHit;
+            return budgetFallback->tex.id;
+        }
+        ++shadowRebuildsThisRedraw_;
+#endif
         if (drawProfOn()) ++drawProf().shadowMiss;
         static const bool keyLog = std::getenv("WOTM_SHADOWKEYLOG") != nullptr;   // diagnostico: o que entra na chave de cada silhueta
         if (keyLog) {
@@ -2108,34 +2193,68 @@ public:
         std::vector<float> &cov = shadowCov_;
         cov.assign(size_t(N * N), 0.f);
         const float E = b.extent;
+        const float scaleN = (0.5f / E) * float(N);
+        const float halfN = 0.5f * float(N);
         for (const DrawItem &it : b.casters) {
             forEachTriPos(ram, it, [&](const float p[3][3]) {
                 float x[3], y[3];
                 for (int i = 0; i < 3; ++i) {
-                    const float d[3] = {p[i][0] - b.origin[0], p[i][1] - b.origin[1], p[i][2] - b.origin[2]};
-                    x[i] = ((d[0] * R[0] + d[1] * R[1] + d[2] * R[2]) / E * 0.5f + 0.5f) * N;
-                    y[i] = ((d[0] * U[0] + d[1] * U[1] + d[2] * U[2]) / E * 0.5f + 0.5f) * N;
+                    const float d0 = p[i][0] - b.origin[0], d1 = p[i][1] - b.origin[1], d2 = p[i][2] - b.origin[2];
+                    x[i] = (d0 * R[0] + d1 * R[1] + d2 * R[2]) * scaleN + halfN;
+                    y[i] = (d0 * U[0] + d1 * U[1] + d2 * U[2]) * scaleN + halfN;
                 }
                 const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+#if defined(__ANDROID__)
+                if (!(std::fabs(area) > 0.25f)) return;
+#else
                 if (!(std::fabs(area) > 1e-6f)) return;
+#endif
                 const int x0 = std::max(1, int(std::floor(std::min({x[0], x[1], x[2]})))), x1 = std::min(N - 2, int(std::ceil(std::max({x[0], x[1], x[2]}))));
                 const int y0 = std::max(1, int(std::floor(std::min({y[0], y[1], y[2]})))), y1 = std::min(N - 2, int(std::ceil(std::max({y[0], y[1], y[2]}))));
-                for (int py = y0; py <= y1; ++py)
+                if (x0 > x1 || y0 > y1) return;
+                const float sgn = area > 0.f ? 1.f : -1.f;
+                const float cx0 = x0 + 0.5f, cy0 = y0 + 0.5f;
+                float w0Row = ((x[1] - cx0) * (y[2] - cy0) - (x[2] - cx0) * (y[1] - cy0)) * sgn;
+                float w1Row = ((x[2] - cx0) * (y[0] - cy0) - (x[0] - cx0) * (y[2] - cy0)) * sgn;
+                float w2Row = ((x[0] - cx0) * (y[1] - cy0) - (x[1] - cx0) * (y[0] - cy0)) * sgn;
+                const float dw0x = (y[1] - y[2]) * sgn, dw0y = (x[2] - x[1]) * sgn;
+                const float dw1x = (y[2] - y[0]) * sgn, dw1y = (x[0] - x[2]) * sgn;
+                const float dw2x = (y[0] - y[1]) * sgn, dw2y = (x[1] - x[0]) * sgn;
+                for (int py = y0; py <= y1; ++py) {
+                    float w0 = w0Row, w1 = w1Row, w2 = w2Row;
+                    float *row = &cov[size_t(py * N)];
                     for (int px = x0; px <= x1; ++px) {
-                        const float cx = px + 0.5f, cy = py + 0.5f;
-                        const float w0 = (x[1] - cx) * (y[2] - cy) - (x[2] - cx) * (y[1] - cy);
-                        const float w1 = (x[2] - cx) * (y[0] - cy) - (x[0] - cx) * (y[2] - cy);
-                        const float w2 = (x[0] - cx) * (y[1] - cy) - (x[1] - cx) * (y[0] - cy);
-                        if ((w0 >= 0 && w1 >= 0 && w2 >= 0) || (w0 <= 0 && w1 <= 0 && w2 <= 0)) cov[size_t(py * N + px)] = 1.f;
+                        if (w0 >= 0.f && w1 >= 0.f && w2 >= 0.f) row[px] = 1.f;
+                        w0 += dw0x; w1 += dw1x; w2 += dw2x;
                     }
+                    w0Row += dw0y; w1Row += dw1y; w2Row += dw2y;
+                }
             });
         }
+        std::vector<uint32_t> &px = shadowPx_;
 #if defined(__ANDROID__)
-        // 1 pass of 3x3 box blur on 64x64 (8x less CPU work in 4-monster Free-for-all, identical soft bilinear look)
-        for (int pass = 0; pass < 1; ++pass) {
+        // Separable 3-tap horizontal + vertical box blur fused with RGBA packing (equivalent to 3x3 box blur, vectorizes cleanly).
+        std::vector<float> &o = shadowTmp_;
+        o.assign(cov.size(), 0.f);
+        for (int y = 1; y < N - 1; ++y) {
+            const float *src = &cov[size_t(y * N)];
+            float *dst = &o[size_t(y * N)];
+            for (int x = 1; x < N - 1; ++x)
+                dst[x] = (src[x - 1] + src[x] + src[x + 1]) * (1.f / 3.f);
+        }
+        px.assign(cov.size(), 0u);
+        for (int y = 1; y < N - 1; ++y) {
+            const float *r0 = &o[size_t((y - 1) * N)];
+            const float *r1 = &o[size_t(y * N)];
+            const float *r2 = &o[size_t((y + 1) * N)];
+            uint32_t *dst = &px[size_t(y * N)];
+            for (int x = 1; x < N - 1; ++x) {
+                const float v = (r0[x] + r1[x] + r2[x]) * (1.f / 3.f);
+                dst[x] = uint32_t(std::min(1.f, v) * 255.f) << 24;
+            }
+        }
 #else
         for (int pass = 0; pass < 2; ++pass) {   // caixa 3x3 duas vezes; a borda fica em 0 (CLAMP nao estende sombra)
-#endif
             std::vector<float> &o = shadowTmp_;
             o.assign(cov.size(), 0.f);
             for (int y = 1; y < N - 1; ++y)
@@ -2147,9 +2266,9 @@ public:
                 }
             cov.swap(o);
         }
-        std::vector<uint32_t> &px = shadowPx_;
         px.resize(cov.size());
         for (size_t i = 0; i < cov.size(); ++i) px[i] = uint32_t(std::min(1.f, cov[i]) * 255.f) << 24;
+#endif
         if (slogTex) {   // diagnostico: silhueta em shadow_<slot>.png (branco = sombra) no diretorio atual
             std::vector<uint32_t> vis(px.size());
             for (size_t i = 0; i < px.size(); ++i) { const uint32_t a = px[i] >> 24; vis[i] = 0xFF000000u | a | (a << 8) | (a << 16); }
@@ -2415,7 +2534,7 @@ public:
 
     // Copia o estado atual da cena (depois de collect) para um instantaneo: itens, ceu, camera e as paletas de matrizes dos skinned
     // (a RAM e reescrita a cada quadro do jogo; o instantaneo precisa guardar os valores).
-    Snapshot takeSnapshot(const Ram &ram, uint32_t g) {
+    Snapshot takeSnapshot(const Ram &ram, uint32_t g, bool skipScreenPolys = false) {
         Snapshot sn;
         sn.items = items;
         sn.sky = sky;
@@ -2434,25 +2553,36 @@ public:
         sn.cam = readGameCamera(ram, vctx.view);
         sn.vctx = vctx;
         sn.culled = culled;
-        readScreenPolys(ram, sn.screenPolys);
+        if (!skipScreenPolys) readScreenPolys(ram, sn.screenPolys);
         sn.g = g;
         sn.valid = true;
-        std::unordered_map<uint32_t, std::shared_ptr<std::vector<M4>>> byBlock;
-        std::vector<std::vector<DrawItem> *> lists = {&sn.items, &sn.sky};
-        for (ShadowBlocker &b : sn.shadows) lists.push_back(&b.casters);   // a silhueta com a mesma pose do monstro desenhado
-        for (std::vector<DrawItem> *list : lists)
-            for (DrawItem &it : *list) {
+        // Stack-allocated dedup table (usually 2-8 active monster palettes) avoids unordered_map heap nodes on the EE thread.
+        struct PalSlot { uint32_t blk; std::shared_ptr<std::vector<M4>> sp; };
+        PalSlot seen[32];
+        int nSeen = 0;
+        auto fillPal = [&](std::vector<DrawItem> &list) {
+            for (DrawItem &it : list) {
                 if (!it.animPkt) continue;
                 const uint32_t blk = palette(ram, it);
                 if (!blk) continue;
-                auto &sp = byBlock[blk];
-                if (!sp) {
-                    sp = std::make_shared<std::vector<M4>>();
+                int hit = -1;
+                for (int i = 0; i < nSeen; ++i) {
+                    if (seen[i].blk == blk) { hit = i; break; }
+                }
+                if (hit >= 0) {
+                    it.pal = seen[hit].sp;
+                } else {
+                    auto sp = std::make_shared<std::vector<M4>>();
                     sp->reserve(32);
                     for (uint32_t k = 0; k < 32; ++k) sp->push_back(readM4(ram, blk + 0x10 + 0x40 * k));
+                    if (nSeen < 32) seen[nSeen++] = {blk, sp};
+                    it.pal = std::move(sp);
                 }
-                it.pal = sp;
             }
+        };
+        fillPal(sn.items);
+        fillPal(sn.sky);
+        for (ShadowBlocker &b : sn.shadows) fillPal(b.casters);   // a silhueta com a mesma pose do monstro desenhado
         return sn;
     }
 
@@ -2889,8 +3019,13 @@ public:
         Particles::setFog(ram, fog, row3, eye_);
         const bool halfFx = Particles::halfDensityFx();
 #if defined(__ANDROID__)
-        const size_t maxSprites = halfFx ? 800u : 1800u;
+        static const bool wantInterp = [] {
+            const char *e = std::getenv("WOTM_INTERP");
+            return e && std::atoi(e) != 0;
+        }();
+        const size_t maxSprites = halfFx ? 260u : 1800u;
 #else
+        constexpr bool wantInterp = true;
         const size_t maxSprites = halfFx ? 2000u : 6000u;
 #endif
         for (uint32_t i = 1; i < fxaddr::count && sprites.size() < maxSprites; ++i) {   // fx[100]: o VU1 desenha destroços em fx[98] e fx[99]
@@ -2901,8 +3036,8 @@ public:
             const uint32_t pos = ram.u32(b + 0x2EB0), age = ram.u32(b + 0x2EB8);
             if (!ram.ok(pos, 16 * np) || !ram.ok(age, 2 * np)) continue;
             Particles::StepBack sb;   // interpolacao (showBlend): o passo de cada destroço
-            const uint32_t velp = ram.u32(b + fxoff::vel);
-            const bool haveStep = Particles::stepBack(ram, b, int(np), sb) && ram.ok(velp, 16 * uint32_t(sb.moved));
+            const uint32_t velp = wantInterp ? ram.u32(b + fxoff::vel) : 0u;
+            const bool haveStep = wantInterp && Particles::stepBack(ram, b, int(np), sb) && ram.ok(velp, 16 * uint32_t(sb.moved));
             const int life = int(int16_t(ram.u16(b + 0x2E30 + 0x1A)));
             const float minS = ram.f32(b + 0x2E30 + 8), maxS = ram.f32(b + 0x2E30 + 0xC);
             const uint32_t texLoad = ram.u16(b + 0x2C40);
@@ -2927,7 +3062,7 @@ public:
             }
             const bool opaque = ram.u32(b + 0x2EA8) == 0;
             const float counter = float(int32_t(ram.u32(b + 0x2DC0)));   // fragPacketBuild: +4 por quadro, vai ao q330.y
-            const uint32_t step = (halfFx && np > 16u) ? 2u : 1u;
+            const uint32_t step = (halfFx && np > 12u) ? (np > 64u ? 3u : 2u) : 1u;
             for (uint32_t k = 0; k < np && sprites.size() < maxSprites; k += step) {
                 Sprite s;
                 for (int c = 0; c < 3; ++c) s.pos[c] = ram.f32(pos + 16 * k + 4 * c);
@@ -3019,7 +3154,9 @@ public:
     // Cantos (esq-baixo, dir-baixo, dir-cima, esq-cima) do destroço virado para a camera (R/U: eixos da tela), girado por s.rot.
     // Serve ao drawSprites e a checagem VU1.
     static void spriteCorners(const Sprite &s, const float R[3], const float U[3], float c[4][3]) {
-        const float cs = std::cos(s.rot), sn = std::sin(s.rot), hs = s.size * 0.5f;
+        const float hs = s.size * 0.5f;
+        const float cs = (s.rot == 0.f) ? 1.f : std::cos(s.rot);
+        const float sn = (s.rot == 0.f) ? 0.f : std::sin(s.rot);
         const float cx[4] = {-1, 1, 1, -1}, cy[4] = {-1, -1, 1, 1};
         for (int a = 0; a < 3; ++a) {
             const float ax = (R[a] * cs + U[a] * sn) * hs, ay = (-R[a] * sn + U[a] * cs) * hs;   // eixos "direita" e "cima" girados
@@ -3075,7 +3212,13 @@ public:
         static thread_local std::vector<SprItem> opaqueOrder, transOrder;
         opaqueOrder.clear();
         transOrder.clear();
-        for (uint32_t i = 0; i < sprites.size(); ++i) {
+        uint32_t sprStep = 1u;
+#if defined(__ANDROID__)
+        if (Particles::halfDensityFx() && sprites.size() > 140u) {
+            sprStep = sprites.size() > 240u ? 3u : 2u;
+        }
+#endif
+        for (uint32_t i = 0; i < sprites.size(); i += sprStep) {
             const Sprite &s = sprites[i];
             const float dx = s.pos[0] - cam_.pos[0], dy = s.pos[1] - cam_.pos[1], dz = s.pos[2] - cam_.pos[2];
             if (dx * cam_.fwd[0] + dy * cam_.fwd[1] + dz * cam_.fwd[2] < 1.f) continue;   // atras da camera
@@ -4035,8 +4178,9 @@ public:
             if (key && textureId(ram, it.node, ts)) { const auto f = texAmax_.find(key); if (f != texAmax_.end()) at = f->second; }
             return av * float(at) > 16384.f;
         };
-        std::vector<Ent> order;   // (chave de textura, indice do item, slot de textura)
-        order.reserve(list.size());
+        static thread_local std::vector<Ent> order;   // (chave de textura, indice do item, slot de textura)
+        order.clear();
+        if (order.capacity() < list.size()) order.reserve(list.size());
         const bool far2near = pass == 1 && !wire;   // OT de alfa: faixas e LIFO
         const bool trav = pass == 2 && !wire;       // fora da OT: ordem da travessia, como as cadeias normais do hier
         for (uint32_t i = 0; i < list.size(); ++i) {
@@ -4375,7 +4519,7 @@ public:
             if (stream && !pm && !md->skinned && !fudge && !it.env && md->sprites.empty() && gsA && tid != screenId_ &&
                 mdKeep.get() == md && residentDraw(in, mdKeep))
                 continue;
-            if (deferVerts && mdKeep.get() == md) {   // os vertices deste pedaco saem nas threads auxiliares (abaixo), no lugar dele no VtxStream
+            if (deferVerts && mdKeep.get() == md && (md->skinned || t.size() >= 96)) {   // os vertices deste pedaco saem nas threads auxiliares (abaixo), no lugar dele no VtxStream
                 if (nJobs_ == jobs_.size()) jobs_.emplace_back();
                 EmitJob &j = jobs_[nJobs_++];
                 j.keep = mdKeep;
@@ -4720,6 +4864,10 @@ private:
     static constexpr float kShadowTol = 1.5f;   // unidades do mundo (a silhueta tem ~2 por texel)
     std::vector<ShadowCacheEntry> shadowCache_;   // silhuetas das sombras pela chave das entradas (shadowKey), a menos usada sai
     uint64_t shadowTick_ = 0;
+#if defined(__ANDROID__)
+    uint64_t shadowRebuildRedraw_ = ~0ull;
+    int shadowRebuildsThisRedraw_ = 0;
+#endif
     std::vector<float> shadowCov_, shadowTmp_;    // cobertura e borrao da silhueta (reusados)
     std::vector<uint32_t> shadowPx_;
 #if defined(__ANDROID__)
@@ -5248,12 +5396,34 @@ private:
         static const bool noVcol = std::getenv("WOTM_NOVCOL") != nullptr;
         static const int onlySub = std::getenv("WOTM_SUBPKT") ? std::atoi(std::getenv("WOTM_SUBPKT")) : -1;
         static const char *un = std::getenv("WOTM_UVNEG");   // diagnostico: WOTM_UVNEG=u|v|uv inverte o sinal do UV
+        // Pre-compose bone palette * skinM once per item (cuts 1-bone skinning transforms in half and removes final skinM for 3-bone).
+        M4 comb[32];
+        if (pm && !t.empty()) {
+            for (int s = 0; s < 32; ++s) comb[s] = mulAffine(pm[s], skinM);
+        }
+        // Pre-transform directional lights into object space once per item (eliminates per-vertex world normal matrix multiply).
+        ObjLight olFast = in.ol;
+        float preL[4][3];
+        if (olFast.lit && !olFast.obj && !olFast.pt && !t.empty()) {
+            const M4 &lm = pm ? skinM : it.m;
+            for (int r = 0; r < 3; ++r) {
+                const float il = in.invRowLen[r];
+                if (il > 0.f) {
+                    const float r0 = lm.m[r][0] * il, r1 = lm.m[r][1] * il, r2 = lm.m[r][2] * il;
+                    for (int i = 0; i < 4; ++i)
+                        preL[i][r] = r0 * lights_.dir[i][0] + r1 * lights_.dir[i][1] + r2 * lights_.dir[i][2];
+                } else {
+                    for (int i = 0; i < 4; ++i) preL[i][r] = 0.f;
+                }
+            }
+            olFast.obj = preL;
+        }
         for (size_t k = 0; k + 2 < t.size(); k += 3) {
             if (in.multi && t[k].slot != slot) continue;   // so as secoes deste slot
             if (onlySub >= 0 && md->skinned && t[k].sub != onlySub) continue;
             float p[3][3];
             for (int c = 0; c < 3; ++c) {
-                if (pm) skinVertexPM(pm, skinM, t[k + c], p[c]);
+                if (pm) skinVertexComb(comb, t[k + c], p[c]);
                 else xform(it.m, t[k + c].x, t[k + c].y, t[k + c].z, p[c]);
                 if (in.fudge) for (int a = 0; a < 3; ++a) p[c][a] = eye_[a] + (p[c][a] - eye_[a]) * in.fzScale;
             }
@@ -5279,7 +5449,7 @@ private:
                     else if (noVcol && md->skinned) { gsV = false; sink.color(255, 255, 255, 255); }   // diagnostico
                     else {
                         uint8_t rgb[3];
-                        vertexRgb(in.ol, it.color, pm ? &pm[(v.cx & 0x7F) / 4] : nullptr, pm ? skinM : it.m, v, rgb, in.invRowLen);
+                        vertexRgb(olFast, it.color, pm ? &pm[(v.cx & 0x7F) / 4] : nullptr, pm ? skinM : it.m, v, rgb, in.invRowLen);
                         // cor e alfa crus no modo GS (o shader faz texel * Cv / 128 e At * Av / 16384); no quadro anterior e no filme,
                         // o antigo (cor dobrada e limitada a 1,0, alfa 4a/255)
                         const float va = v.a * in.fade * (gsA ? 1.f : 4.f);
@@ -5409,6 +5579,28 @@ private:
     // Os codigos de osso (8 bits baixos de x, y, z; & 0x7F = endereco de qword da matriz na paleta) escolhem 3 matrizes e os pesos
     // saem do float w: w1 = w, w2 = frac(w * 2048) (mantissa baixa), w3 = 1 - w1 - w2. pos = w1*Mx*p + w2*My*p + w3*Mz*p.
     // Slot da paleta = (codigo & 0x7F) / 4. A normal so gira pelo osso x (vertexRgb).
+    static inline void skinVertexComb(const M4 *comb, const Vtx &v, float out[3]) {
+        if (v.w >= 0.9999f) {
+            xform(comb[(v.cx & 0x7F) >> 2], v.x, v.y, v.z, out);
+            return;
+        }
+        const float w1 = v.w;
+        const float s = w1 * 2048.f;
+        const float w2 = s - std::trunc(s);
+        const float w3 = 1.f - w1 - w2;
+        float a[3];
+        xform(comb[(v.cx & 0x7F) >> 2], v.x, v.y, v.z, a);
+        out[0] = a[0] * w1; out[1] = a[1] * w1; out[2] = a[2] * w1;
+        if (w2 != 0.f) {
+            xform(comb[(v.cy & 0x7F) >> 2], v.x, v.y, v.z, a);
+            out[0] += a[0] * w2; out[1] += a[1] * w2; out[2] += a[2] * w2;
+        }
+        if (w3 != 0.f) {
+            xform(comb[(v.cz & 0x7F) >> 2], v.x, v.y, v.z, a);
+            out[0] += a[0] * w3; out[1] += a[1] * w3; out[2] += a[2] * w3;
+        }
+    }
+
     static void skinVertexPM(const M4 *pm, const M4 &m, const Vtx &v, float out[3]) {
         if (v.w >= 0.9999f) {
             float a[3];

@@ -242,6 +242,8 @@ namespace
     bool g_prevLauncherDown = false;
     double g_launcherConfirmUntil = 0.0;
     float g_launcherBaseScale = 1.0f;
+    bool g_ultiDrawerOpen = false;
+    double g_ultiDrawerUntil = 0.0;
 
     enum TouchOwnerKind
     {
@@ -250,6 +252,7 @@ namespace
         OWN_STICK,
         OWN_DPAD,
         OWN_BTN,
+        OWN_ULTI,
         OWN_TAUNT,
         OWN_PAUSE,
         OWN_CAMERA,
@@ -323,8 +326,7 @@ namespace
         float grabScale = 1.0f;        // Circle (Grab / Climb / Throw)
         float heavyScale = 1.0f;       // Triangle (Heavy smash)
         float jumpScale = 1.0f;        // Cross (Jump / Menu confirm)
-        float ulti1Scale = 1.0f;       // Square + Cross (Special 1)
-        float ulti2Scale = 1.0f;       // Triangle + Circle (Special 2 / Roar)
+        float ultiScale = 1.0f;        // Unified ULTI: slide left = Special ([ ]+X), slide right = Roar (/\+O)
         float lockScale = 1.0f;        // R1 (Lock-on target)
         float shieldScale = 1.0f;      // L1 (Shield / Guard)
         float dodgeLScale = 1.0f;      // L2 (Dodge Left)
@@ -342,8 +344,7 @@ namespace
         float grabDx = 0.0f, grabDy = 0.0f;
         float heavyDx = 0.0f, heavyDy = 0.0f;
         float jumpDx = 0.0f, jumpDy = 0.0f;
-        float ulti1Dx = 0.0f, ulti1Dy = 0.0f;
-        float ulti2Dx = 0.0f, ulti2Dy = 0.0f;
+        float ultiDx = 0.0f, ultiDy = 0.0f;
         float lockDx = 0.0f, lockDy = 0.0f;
         float shieldDx = 0.0f, shieldDy = 0.0f;
         float dodgeLDx = 0.0f, dodgeLDy = 0.0f;
@@ -363,8 +364,7 @@ namespace
         ELEM_GRAB,     // Circle (O)
         ELEM_HEAVY,    // Triangle (/\)
         ELEM_JUMP,     // Cross (X)
-        ELEM_ULTI1,
-        ELEM_ULTI2,
+        ELEM_ULTI,     // Unified radial ULTI selector
         ELEM_LOCK,
         ELEM_SHIELD,
         ELEM_DODGEL,
@@ -414,8 +414,7 @@ namespace
             case ELEM_GRAB: return "GRAB (O) (CIRCLE)";
             case ELEM_HEAVY: return "HEAVY (/\\) (TRIANGLE)";
             case ELEM_JUMP: return "JUMP (X) (CROSS)";
-            case ELEM_ULTI1: return "ULTI 1: SPECIAL ([ ]+X)";
-            case ELEM_ULTI2: return "ULTI 2: ROAR (/\\+O)";
+            case ELEM_ULTI: return "ULTI (< SPECIAL | ROAR >)";
             case ELEM_LOCK: return "LOCK-ON (R1)";
             case ELEM_SHIELD: return "BLOCK (L1)";
             case ELEM_DODGEL: return "DODGE LEFT (L2)";
@@ -438,8 +437,7 @@ namespace
             case ELEM_GRAB: return "AGARRAR (O) (CIRCULO)";
             case ELEM_HEAVY: return "FORTE (/\\) (TRIANGULO)";
             case ELEM_JUMP: return "PULAR (X) (CRUZ)";
-            case ELEM_ULTI1: return "ULTI 1: ESPECIAL ([ ]+X)";
-            case ELEM_ULTI2: return "ULTI 2: RUGIDO (/\\+O)";
+            case ELEM_ULTI: return "ULTI (< ESPECIAL | RUGIDO >)";
             case ELEM_LOCK: return "TRAVAR ALVO (R1)";
             case ELEM_SHIELD: return "DEFESA (L1)";
             case ELEM_DODGEL: return "ESQUIVA ESQ (L2)";
@@ -460,8 +458,7 @@ namespace
         case ELEM_GRAB: return "AGARRAR (O) (CIRCULO)";
         case ELEM_HEAVY: return "FUERTE (/\\) (TRIANGULO)";
         case ELEM_JUMP: return "SALTAR (X) (CRUZ)";
-        case ELEM_ULTI1: return "ULTI 1: ESPECIAL ([ ]+X)";
-        case ELEM_ULTI2: return "ULTI 2: RUGIDO (/\\+O)";
+        case ELEM_ULTI: return "ULTI (< ESPECIAL | RUGIDO >)";
         case ELEM_LOCK: return "FIJAR (R1)";
         case ELEM_SHIELD: return "ESCUDO (L1)";
         case ELEM_DODGEL: return "ESQUIVA IZQ (L2)";
@@ -485,8 +482,7 @@ namespace
         case ELEM_GRAB: return &g_hud.grabScale;
         case ELEM_HEAVY: return &g_hud.heavyScale;
         case ELEM_JUMP: return &g_hud.jumpScale;
-        case ELEM_ULTI1: return &g_hud.ulti1Scale;
-        case ELEM_ULTI2: return &g_hud.ulti2Scale;
+        case ELEM_ULTI: return &g_hud.ultiScale;
         case ELEM_LOCK: return &g_hud.lockScale;
         case ELEM_SHIELD: return &g_hud.shieldScale;
         case ELEM_DODGEL: return &g_hud.dodgeLScale;
@@ -510,8 +506,7 @@ namespace
         case ELEM_GRAB: g_hud.grabDx += ddx; g_hud.grabDy += ddy; break;
         case ELEM_HEAVY: g_hud.heavyDx += ddx; g_hud.heavyDy += ddy; break;
         case ELEM_JUMP: g_hud.jumpDx += ddx; g_hud.jumpDy += ddy; break;
-        case ELEM_ULTI1: g_hud.ulti1Dx += ddx; g_hud.ulti1Dy += ddy; break;
-        case ELEM_ULTI2: g_hud.ulti2Dx += ddx; g_hud.ulti2Dy += ddy; break;
+        case ELEM_ULTI: g_hud.ultiDx += ddx; g_hud.ultiDy += ddy; break;
         case ELEM_LOCK: g_hud.lockDx += ddx; g_hud.lockDy += ddy; break;
         case ELEM_SHIELD: g_hud.shieldDx += ddx; g_hud.shieldDy += ddy; break;
         case ELEM_DODGEL: g_hud.dodgeLDx += ddx; g_hud.dodgeLDy += ddy; break;
@@ -541,8 +536,7 @@ namespace
         case ELEM_GRAB: g_hud.grabDx = g_hud.grabDy = 0.0f; break;
         case ELEM_HEAVY: g_hud.heavyDx = g_hud.heavyDy = 0.0f; break;
         case ELEM_JUMP: g_hud.jumpDx = g_hud.jumpDy = 0.0f; break;
-        case ELEM_ULTI1: g_hud.ulti1Dx = g_hud.ulti1Dy = 0.0f; break;
-        case ELEM_ULTI2: g_hud.ulti2Dx = g_hud.ulti2Dy = 0.0f; break;
+        case ELEM_ULTI: g_hud.ultiDx = g_hud.ultiDy = 0.0f; break;
         case ELEM_LOCK: g_hud.lockDx = g_hud.lockDy = 0.0f; break;
         case ELEM_SHIELD: g_hud.shieldDx = g_hud.shieldDy = 0.0f; break;
         case ELEM_DODGEL: g_hud.dodgeLDx = g_hud.dodgeLDy = 0.0f; break;
@@ -617,8 +611,7 @@ namespace
             else if (k == "grabScale") g_hud.grabScale = std::clamp(v, 0.50f, 2.00f);
             else if (k == "heavyScale") g_hud.heavyScale = std::clamp(v, 0.50f, 2.00f);
             else if (k == "jumpScale") g_hud.jumpScale = std::clamp(v, 0.50f, 2.00f);
-            else if (k == "ulti1Scale") g_hud.ulti1Scale = std::clamp(v, 0.50f, 2.00f);
-            else if (k == "ulti2Scale") g_hud.ulti2Scale = std::clamp(v, 0.50f, 2.00f);
+            else if (k == "ultiScale") g_hud.ultiScale = std::clamp(v, 0.50f, 2.00f);
             else if (k == "lockScale") g_hud.lockScale = std::clamp(v, 0.50f, 2.00f);
             else if (k == "shieldScale") g_hud.shieldScale = std::clamp(v, 0.50f, 2.00f);
             else if (k == "dodgeLScale") g_hud.dodgeLScale = std::clamp(v, 0.50f, 2.00f);
@@ -641,10 +634,8 @@ namespace
             else if (k == "heavyDy") g_hud.heavyDy = v;
             else if (k == "jumpDx") g_hud.jumpDx = v;
             else if (k == "jumpDy") g_hud.jumpDy = v;
-            else if (k == "ulti1Dx") g_hud.ulti1Dx = v;
-            else if (k == "ulti1Dy") g_hud.ulti1Dy = v;
-            else if (k == "ulti2Dx") g_hud.ulti2Dx = v;
-            else if (k == "ulti2Dy") g_hud.ulti2Dy = v;
+            else if (k == "ultiDx") g_hud.ultiDx = v;
+            else if (k == "ultiDy") g_hud.ultiDy = v;
             else if (k == "lockDx") g_hud.lockDx = v;
             else if (k == "lockDy") g_hud.lockDy = v;
             else if (k == "shieldDx") g_hud.shieldDx = v;
@@ -696,8 +687,7 @@ namespace
         file << "grabScale=" << g_hud.grabScale << "\n";
         file << "heavyScale=" << g_hud.heavyScale << "\n";
         file << "jumpScale=" << g_hud.jumpScale << "\n";
-        file << "ulti1Scale=" << g_hud.ulti1Scale << "\n";
-        file << "ulti2Scale=" << g_hud.ulti2Scale << "\n";
+        file << "ultiScale=" << g_hud.ultiScale << "\n";
         file << "lockScale=" << g_hud.lockScale << "\n";
         file << "shieldScale=" << g_hud.shieldScale << "\n";
         file << "dodgeLScale=" << g_hud.dodgeLScale << "\n";
@@ -720,10 +710,8 @@ namespace
         file << "heavyDy=" << g_hud.heavyDy << "\n";
         file << "jumpDx=" << g_hud.jumpDx << "\n";
         file << "jumpDy=" << g_hud.jumpDy << "\n";
-        file << "ulti1Dx=" << g_hud.ulti1Dx << "\n";
-        file << "ulti1Dy=" << g_hud.ulti1Dy << "\n";
-        file << "ulti2Dx=" << g_hud.ulti2Dx << "\n";
-        file << "ulti2Dy=" << g_hud.ulti2Dy << "\n";
+        file << "ultiDx=" << g_hud.ultiDx << "\n";
+        file << "ultiDy=" << g_hud.ultiDy << "\n";
         file << "lockDx=" << g_hud.lockDx << "\n";
         file << "lockDy=" << g_hud.lockDy << "\n";
         file << "shieldDx=" << g_hud.shieldDx << "\n";
@@ -749,12 +737,26 @@ namespace
         g_hud = HudLayout{};
     }
 
-    enum class Icon { Claw, Smash, Grab, Jump, Star, Roar, Shield, Target, Taunt, Pause, DodgeL, DodgeR };
+    // ================= "Atomic B-Movie" minimalist HUD kit =================
+    // Every role has its own silhouette so nothing gets confused at a glance:
+    //   face actions  -> charcoal discs, thin colored rim, one bold monster icon + PS shape chip
+    //   ULTI          -> radioactive hexagon (trefoil); hold + slide < / > to pick Special or Roar
+    //   shoulders     -> rounded "tabs" with an L1/R1 tag
+    //   system        -> slim pills
+    enum class Icon { Claw, Smash, Grab, Jump, Star, Roar, Shield, Target, Taunt, Pause, DodgeL, DodgeR, Atom };
+    enum class PsSym { None, Square, Circle, Triangle, Cross };
+    enum class BtnShape { Disc, Tab };
+
+    const Color kHudInk{10, 12, 16, 255};      // charcoal body
+    const Color kHudBone{238, 232, 218, 255};  // off-white text
+    const Color kUltiAtom{178, 255, 64, 255};  // radioactive lime
+    const Color kUltiSpecial{255, 204, 48, 255};
+    const Color kUltiRoar{190, 108, 255, 255};
 
     struct HudStrings
     {
         const char *hide, *show, *edit, *save, *doneBtn, *launcher, *exitConfirm, *exitHint, *move;
-        const char *attack, *grab, *heavy, *jump, *ulti1, *ulti2;
+        const char *attack, *grab, *heavy, *jump, *ulti, *ultiSpecial, *ultiRoar;
         const char *lock, *shield, *dodgeL, *dodgeR, *taunt, *pause;
         const char *resetElem, *sizeMinusFmt, *sizePlus, *opacFmt, *editingFmt, *editHint;
     };
@@ -763,21 +765,21 @@ namespace
     {
         static const HudStrings kEs = {"OCULTAR", "MOSTRAR", "AJUSTAR", "EDITAR", "LISTO", "MENU", "SALIR?",
                                        "Toca SALIR? o Atras otra vez para volver al Launcher", "MOVER",
-                                       "ATACAR",  "AGARRAR",   "FUERTE",      "SALTAR",  "ULTI 1",   "ULTI 2",
+                                       "ATACAR",  "AGARRAR",   "FUERTE",      "SALTAR",  "ULTI", "ESPECIAL", "RUGIDO",
                                        "FIJAR",   "ESCUDO",    "ESQ I",       "ESQ D",   "BURLA",    "PAUSA",
                                        "RESET ELEM", "- TAM (%.0f%%)", "+ TAM", "OPAC: %.0f%%",
                                        "EDITANDO: %s | TAMANO: %.0f%% (Toca otro para cambiar)",
                                        "Toca cualquier boton (incluidos MENU/OCULTAR/AJUSTAR) para mover o escalar; pulsa [LISTO] al terminar."};
         static const HudStrings kEn = {"HIDE",    "SHOW",    "EDIT",    "EDIT",   "DONE",  "MENU", "EXIT?",
                                        "Tap EXIT? or Back again to return to Launcher", "MOVE",
-                                       "ATTACK",  "GRAB",      "HEAVY",       "JUMP",    "ULTI 1",   "ULTI 2",
+                                       "ATTACK",  "GRAB",      "HEAVY",       "JUMP",    "ULTI", "SPECIAL", "ROAR",
                                        "LOCK",    "BLOCK",     "DODGE L",     "DODGE R", "TAUNT",    "PAUSE",
                                        "RESET BTN", "- SIZE (%.0f%%)", "+ SIZE", "OPAC: %.0f%%",
                                        "EDITING: %s | SIZE: %.0f%% (Tap another to switch)",
                                        "Tap any button (including MENU/HIDE/EDIT) to move or resize; tap [DONE] when finished."};
         static const HudStrings kPt = {"OCULTAR", "MOSTRAR", "AJUSTAR", "EDITAR", "PRONTO", "MENU", "SAIR?",
                                        "Toque SAIR? ou Voltar novamente para ir ao Launcher", "MOVER",
-                                       "ATACAR",  "AGARRAR",   "FORTE",       "PULAR",   "ULTI 1",   "ULTI 2",
+                                       "ATACAR",  "AGARRAR",   "FORTE",       "PULAR",   "ULTI", "ESPECIAL", "RUGIDO",
                                        "TRAVAR",  "DEFESA",    "ESQ E",       "ESQ D",   "PROVOC",   "PAUSA",
                                        "RESETAR", "- TAM (%.0f%%)", "+ TAM", "OPAC: %.0f%%",
                                        "EDITANDO: %s | TAMANHO: %.0f%% (Toque outro para trocar)",
@@ -790,12 +792,13 @@ namespace
     {
         int elemId;
         float cx, cy, r, scale;
-        uint16_t mask;
-        const char *psSymbol; // e.g. "[ ]", "O", "/\\", "X"
-        const char *label;    // Primary action name
-        const char *sub;      // Secondary explanation
+        uint16_t mask;        // ignored for the ULTI (side picks the combo)
+        PsSym sym;            // PS face shape drawn in the corner chip
+        const char *tag;      // shoulder tag ("R1", "L1+R1") when sym == None
+        const char *label;    // action name
         Color accent;
         Icon icon;
+        BtnShape shape;
         bool ulti;
         bool pressed = false;
     };
@@ -815,44 +818,60 @@ namespace
         DrawTriangle(a, b, c, col);
     }
 
+    // Tapered lens stroke (claw slash / blade)
+    void blade(Vector2 a, Vector2 b, float w, Color col)
+    {
+        const float dx = b.x - a.x, dy = b.y - a.y;
+        const float len = std::max(0.001f, std::sqrt(dx * dx + dy * dy));
+        const Vector2 m{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
+        const Vector2 n{-dy / len * w, dx / len * w};
+        tri(a, Vector2{m.x + n.x, m.y + n.y}, b, col);
+        tri(a, b, Vector2{m.x - n.x, m.y - n.y}, col);
+    }
+
     void drawIcon(Icon ic, float x, float y, float s, Color col)
     {
         const float t = std::max(2.0f, s * 0.16f);
         switch (ic)
         {
-        case Icon::Claw:   // Bold gauntlet punch burst + impact rays (ATACAR - unmistakable strike icon)
-            DrawRectangleRounded(Rectangle{x - s * 0.56f, y - s * 0.24f, s * 0.52f, s * 0.48f}, 0.35f, 4, col);
-            DrawCircleV(Vector2{x + s * 0.14f, y}, s * 0.34f, col);
-            tri(Vector2{x + s * 0.34f, y - s * 0.44f}, Vector2{x + s * 0.78f, y - s * 0.24f}, Vector2{x + s * 0.36f, y - s * 0.12f}, col);
-            tri(Vector2{x + s * 0.44f, y - s * 0.12f}, Vector2{x + s * 0.88f, y}, Vector2{x + s * 0.44f, y + s * 0.12f}, col);
-            tri(Vector2{x + s * 0.34f, y + s * 0.44f}, Vector2{x + s * 0.36f, y + s * 0.12f}, Vector2{x + s * 0.78f, y + s * 0.24f}, col);
+        case Icon::Claw:   // three monster claw slashes (ATACAR)
+            for (int i = -1; i <= 1; ++i)
+            {
+                const float o = i * s * 0.36f;
+                blade(Vector2{x - s * 0.52f + o, y + s * 0.62f - std::fabs(o) * 0.25f},
+                      Vector2{x + s * 0.52f + o, y - s * 0.62f + std::fabs(o) * 0.25f}, s * 0.11f, col);
+            }
             break;
-        case Icon::Smash:   // Heavy twin-hammer downward slam + ground shockwaves (FUERTE - unmistakable heavy smash)
-            DrawRectangleRounded(Rectangle{x - s * 0.58f, y - s * 0.58f, s * 1.16f, s * 0.44f}, 0.28f, 4, col);
-            DrawRectangleRec(Rectangle{x - s * 0.14f, y - s * 0.18f, s * 0.28f, s * 0.56f}, col);
-            DrawLineEx(Vector2{x - s * 0.74f, y + s * 0.52f}, Vector2{x + s * 0.74f, y + s * 0.52f}, t * 1.1f, col);
-            tri(Vector2{x - s * 0.55f, y + s * 0.52f}, Vector2{x - s * 0.72f, y + s * 0.22f}, Vector2{x - s * 0.34f, y + s * 0.38f}, col);
-            tri(Vector2{x + s * 0.55f, y + s * 0.52f}, Vector2{x + s * 0.34f, y + s * 0.38f}, Vector2{x + s * 0.72f, y + s * 0.22f}, col);
+        case Icon::Smash:   // heavy fist slamming the ground + debris (FUERTE)
+            DrawRectangleRounded(Rectangle{x - s * 0.46f, y - s * 0.66f, s * 0.92f, s * 0.70f}, 0.40f, 6, col);
+            DrawLineEx(Vector2{x - s * 0.74f, y + s * 0.40f}, Vector2{x + s * 0.74f, y + s * 0.40f}, t * 1.1f, col);
+            tri(Vector2{x - s * 0.20f, y + s * 0.18f}, Vector2{x + s * 0.20f, y + s * 0.18f}, Vector2{x, y + s * 0.40f}, col);
+            tri(Vector2{x - s * 0.60f, y + s * 0.22f}, Vector2{x - s * 0.80f, y - s * 0.02f}, Vector2{x - s * 0.44f, y + s * 0.10f}, col);
+            tri(Vector2{x + s * 0.60f, y + s * 0.22f}, Vector2{x + s * 0.44f, y + s * 0.10f}, Vector2{x + s * 0.80f, y - s * 0.02f}, col);
+            DrawCircleV(Vector2{x - s * 0.56f, y + s * 0.66f}, t * 0.75f, col);
+            DrawCircleV(Vector2{x + s * 0.56f, y + s * 0.66f}, t * 0.75f, col);
             break;
-        case Icon::Grab:   // Twin monster grasping jaws/pincers closing around a lifted block (AGARRAR)
+        case Icon::Grab:   // pincers closing around a block (AGARRAR)
             DrawRing(Vector2{x - s * 0.20f, y}, s * 0.46f, s * 0.46f + t * 1.15f, 105.0f, 255.0f, 16, col);
             DrawRing(Vector2{x + s * 0.20f, y}, s * 0.46f, s * 0.46f + t * 1.15f, -75.0f, 75.0f, 16, col);
             tri(Vector2{x - s * 0.36f, y - s * 0.48f}, Vector2{x - s * 0.12f, y - s * 0.32f}, Vector2{x - s * 0.28f, y - s * 0.18f}, col);
             tri(Vector2{x + s * 0.36f, y - s * 0.48f}, Vector2{x + s * 0.28f, y - s * 0.18f}, Vector2{x + s * 0.12f, y - s * 0.32f}, col);
             tri(Vector2{x - s * 0.36f, y + s * 0.48f}, Vector2{x - s * 0.28f, y + s * 0.18f}, Vector2{x - s * 0.12f, y + s * 0.32f}, col);
             tri(Vector2{x + s * 0.36f, y + s * 0.48f}, Vector2{x + s * 0.12f, y + s * 0.32f}, Vector2{x + s * 0.28f, y + s * 0.18f}, col);
-            DrawCircleV(Vector2{x, y}, s * 0.18f, col);
+            DrawRectangleRec(Rectangle{x - s * 0.17f, y - s * 0.17f, s * 0.34f, s * 0.34f}, col);
             break;
-        case Icon::Jump:   // Soaring upward leap arrow from ground launch bar (SALTAR - unmistakable jump)
-            tri(Vector2{x, y - s * 0.66f}, Vector2{x - s * 0.56f, y - s * 0.04f}, Vector2{x + s * 0.56f, y - s * 0.04f}, col);
-            DrawRectangleRec(Rectangle{x - s * 0.18f, y - s * 0.06f, s * 0.36f, s * 0.44f}, col);
-            DrawLineEx(Vector2{x - s * 0.62f, y + s * 0.56f}, Vector2{x + s * 0.62f, y + s * 0.56f}, t * 1.05f, col);
+        case Icon::Jump:   // double skyward thruster chevron from launch bar (SALTAR)
+            DrawLineEx(Vector2{x - s * 0.50f, y - s * 0.04f}, Vector2{x, y - s * 0.62f}, t * 1.15f, col);
+            DrawLineEx(Vector2{x, y - s * 0.62f}, Vector2{x + s * 0.50f, y - s * 0.04f}, t * 1.15f, col);
+            DrawLineEx(Vector2{x - s * 0.36f, y + s * 0.32f}, Vector2{x, y - s * 0.14f}, t * 1.0f, col);
+            DrawLineEx(Vector2{x, y - s * 0.14f}, Vector2{x + s * 0.36f, y + s * 0.32f}, t * 1.0f, col);
+            DrawLineEx(Vector2{x - s * 0.56f, y + s * 0.58f}, Vector2{x + s * 0.56f, y + s * 0.58f}, t * 1.05f, col);
             break;
-        case Icon::Star:   // 8-point shockwave star (Special Attack 1)
+        case Icon::Star:   // 8-point shockwave star (Special)
             for (int i = 0; i < 8; ++i)
             {
                 const float a0 = i * 0.785398f - 1.5708f;
-                const float r1 = (i % 2) ? s * 0.45f : s * 0.75f;
+                const float r1 = (i % 2) ? s * 0.45f : s * 0.80f;
                 const Vector2 tip{x + std::cos(a0) * r1, y + std::sin(a0) * r1};
                 const Vector2 l{x + std::cos(a0 - 0.30f) * s * 0.22f, y + std::sin(a0 - 0.30f) * s * 0.22f};
                 const Vector2 r{x + std::cos(a0 + 0.30f) * s * 0.22f, y + std::sin(a0 + 0.30f) * s * 0.22f};
@@ -860,16 +879,38 @@ namespace
             }
             DrawCircleV(Vector2{x, y}, s * 0.24f, col);
             break;
-        case Icon::Roar:   // sonic scream / beam waves (Special Attack 2 / Roar)
-            tri(Vector2{x - s * 0.70f, y - s * 0.30f}, Vector2{x - s * 0.70f, y + s * 0.30f}, Vector2{x - s * 0.15f, y}, col);
+        case Icon::Roar:   // sonic roar waves (Roar)
+            tri(Vector2{x - s * 0.70f, y - s * 0.30f}, Vector2{x - s * 0.70f, y + s * 0.30f}, Vector2{x - s * 0.18f, y}, col);
             DrawRing(Vector2{x - s * 0.55f, y}, s * 0.55f, s * 0.55f + t, -45.0f, 45.0f, 12, col);
             DrawRing(Vector2{x - s * 0.55f, y}, s * 0.90f, s * 0.90f + t, -40.0f, 40.0f, 12, col);
             DrawRing(Vector2{x - s * 0.55f, y}, s * 1.25f, s * 1.25f + t, -35.0f, 35.0f, 12, col);
             break;
-        case Icon::Shield: // defensive shield barrier
-            DrawRectangleRec(Rectangle{x - s * 0.50f, y - s * 0.55f, s * 1.0f, s * 0.55f}, col);
-            tri(Vector2{x - s * 0.50f, y - s * 0.01f}, Vector2{x + s * 0.50f, y - s * 0.01f}, Vector2{x, y + s * 0.70f}, col);
+        case Icon::Atom:   // radiation trefoil (ULTI)
+            for (int k = 0; k < 3; ++k)
+            {
+                const float a0 = -120.0f + k * 120.0f;
+                DrawRing(Vector2{x, y}, s * 0.30f, s * 0.86f, a0, a0 + 60.0f, 10, col);
+            }
+            DrawCircleV(Vector2{x, y}, s * 0.18f, col);
             break;
+        case Icon::Shield: // sleek hollow beveled Aegis barrier crest (ESCUDO)
+        {
+            const Vector2 p0{x, y - s * 0.66f};
+            const Vector2 p1{x + s * 0.56f, y - s * 0.42f};
+            const Vector2 p2{x + s * 0.46f, y + s * 0.20f};
+            const Vector2 p3{x, y + s * 0.68f};
+            const Vector2 p4{x - s * 0.46f, y + s * 0.20f};
+            const Vector2 p5{x - s * 0.56f, y - s * 0.42f};
+            DrawLineEx(p0, p1, t * 1.05f, col);
+            DrawLineEx(p1, p2, t * 1.05f, col);
+            DrawLineEx(p2, p3, t * 1.05f, col);
+            DrawLineEx(p3, p4, t * 1.05f, col);
+            DrawLineEx(p4, p5, t * 1.05f, col);
+            DrawLineEx(p5, p0, t * 1.05f, col);
+            DrawLineEx(Vector2{x, y - s * 0.36f}, Vector2{x, y + s * 0.34f}, t * 0.85f, col);
+            DrawLineEx(Vector2{x - s * 0.26f, y - s * 0.08f}, Vector2{x + s * 0.26f, y - s * 0.08f}, t * 0.85f, col);
+            break;
+        }
         case Icon::Target: // lock-on reticle
             DrawRing(Vector2{x, y}, s * 0.42f, s * 0.42f + t, 0.0f, 360.0f, 24, col);
             DrawLineEx(Vector2{x - s * 0.75f, y}, Vector2{x - s * 0.18f, y}, t, col);
@@ -903,104 +944,220 @@ namespace
         }
     }
 
-    void drawLabel(const char *txt, float cx, float y, int fs, Color col)
+    // Real PlayStation face shapes (no ASCII "[ ]" / "(/\)")
+    void drawPsShape(PsSym sym, float x, float y, float s, Color col, float th)
+    {
+        switch (sym)
+        {
+        case PsSym::Square:
+            DrawRectangleLinesEx(Rectangle{x - s * 0.60f, y - s * 0.60f, s * 1.20f, s * 1.20f}, th, col);
+            break;
+        case PsSym::Circle:
+            DrawRing(Vector2{x, y}, std::max(0.5f, s * 0.66f - th), s * 0.66f, 0.0f, 360.0f, 20, col);
+            break;
+        case PsSym::Triangle:
+        {
+            const Vector2 a{x, y - s * 0.70f}, b{x - s * 0.70f, y + s * 0.52f}, c{x + s * 0.70f, y + s * 0.52f};
+            DrawLineEx(a, b, th, col);
+            DrawLineEx(b, c, th, col);
+            DrawLineEx(c, a, th, col);
+            break;
+        }
+        case PsSym::Cross:
+            DrawLineEx(Vector2{x - s * 0.58f, y - s * 0.58f}, Vector2{x + s * 0.58f, y + s * 0.58f}, th, col);
+            DrawLineEx(Vector2{x + s * 0.58f, y - s * 0.58f}, Vector2{x - s * 0.58f, y + s * 0.58f}, th, col);
+            break;
+        default:
+            break;
+        }
+    }
+
+    void drawLabel(const char *txt, float cx, float y, int fs, Color col, bool shadow = true)
     {
         const int w = MeasureText(txt, fs);
-        DrawText(txt, static_cast<int>(cx - w * 0.5f) + 1, static_cast<int>(y) + 1, fs, withA(Color{0, 0, 0, 200}, 200));
+        if (shadow)
+            DrawText(txt, static_cast<int>(cx - w * 0.5f) + 1, static_cast<int>(y) + 1, fs, withA(Color{0, 0, 0, 200}, 200));
         DrawText(txt, static_cast<int>(cx - w * 0.5f), static_cast<int>(y), fs, withA(col, 255));
     }
 
-    void drawActionButton(const ActionBtn &b, float scale, float pulseUlti, float pulseEdit)
+    void drawActionButton(const ActionBtn &b, float scale, float pulseEdit)
     {
         const Vector2 c{b.cx, b.cy};
         const float r = b.pressed ? b.r * 0.94f : b.r;
+        const float rim = std::max(1.6f, 2.6f * scale);
+        const Color fg = b.pressed ? kHudInk : withA(b.accent, 250);
+        const Color black{0, 0, 0, 255};
 
-        if (b.ulti)
+        if (b.shape == BtnShape::Tab)
         {
-            // Tactile dual-bevel hexagonal super badge with calm outer aura
-            DrawPoly(c, 6, r + 4.5f * scale, 30.0f, withA(Color{0, 0, 0, 128}, 128));
-            DrawPolyLinesEx(c, 6, r * 1.11f, 30.0f, std::max(1.5f, 2.2f * scale),
-                            withA(b.accent, b.pressed ? 175 : int(45 + 45 * pulseUlti)));
-            DrawPoly(c, 6, r, 30.0f, b.pressed ? withA(b.accent, 232) : withA(Color{13, 15, 22, 208}, 208));
-            DrawPoly(c, 6, r * 0.88f, 30.0f, b.pressed ? withA(b.accent, 240) : withA(b.accent, 26));
-            DrawPolyLinesEx(c, 6, r, 30.0f, std::max(2.2f, 3.6f * scale), withA(b.accent, b.pressed ? 255 : 238));
-            DrawPolyLinesEx(c, 6, r * 0.83f, 30.0f, std::max(1.0f, 1.4f * scale),
-                            withA(Color{255, 255, 255, 65}, b.pressed ? 125 : 52));
+            const float hw = r * 0.98f, hh = r * 0.78f;
+            const Rectangle rc{c.x - hw, c.y - hh, hw * 2.0f, hh * 2.0f};
+            DrawRectangleRounded(Rectangle{rc.x, rc.y + 2.5f * scale, rc.width, rc.height}, 0.42f, 8, withA(black, 105));
+            if (b.pressed)
+                DrawRectangleRoundedLinesEx(Rectangle{rc.x - 4.0f * scale, rc.y - 4.0f * scale, rc.width + 8.0f * scale, rc.height + 8.0f * scale},
+                                            0.42f, 8, 3.0f * scale, withA(b.accent, 110));
+            DrawRectangleRounded(rc, 0.42f, 8, b.pressed ? withA(b.accent, 232) : withA(kHudInk, 165));
+            DrawRectangleRoundedLinesEx(rc, 0.42f, 8, rim, withA(b.accent, b.pressed ? 255 : 210));
+
+            drawIcon(b.icon, c.x, c.y - hh * 0.22f, r * 0.32f, fg);
+            if (b.label && b.label[0])
+            {
+                const int fs = std::max(10, static_cast<int>(r * 0.22f));
+                drawLabel(b.label, c.x, c.y + hh * 0.36f, fs, b.pressed ? kHudInk : kHudBone, !b.pressed);
+            }
+            // L1/R1 tag straddling the top-right corner
+            if (b.tag && b.tag[0])
+            {
+                const int tfs = std::max(9, static_cast<int>(r * 0.19f));
+                const float tw = static_cast<float>(MeasureText(b.tag, tfs));
+                const float pad = 4.0f * scale + 2.0f;
+                const Rectangle tagRc{rc.x + rc.width - tw - pad * 2.0f + 4.0f * scale, rc.y - tfs * 0.55f, tw + pad * 2.0f, tfs + 4.0f};
+                DrawRectangleRounded(tagRc, 0.5f, 6, withA(b.accent, 235));
+                DrawText(b.tag, static_cast<int>(tagRc.x + pad), static_cast<int>(tagRc.y + 2.0f), tfs, withA(kHudInk, 255));
+            }
         }
         else
         {
-            // Drop shadow + ambient press halo + brushed dark obsidian dome with subtle accent glow
-            DrawCircleV(Vector2{c.x, c.y + 3.0f * scale}, r + 2.5f * scale, withA(Color{0, 0, 0, 125}, 125));
-            DrawCircleV(c, b.pressed ? r * 1.16f : r * 1.07f, withA(b.accent, b.pressed ? 120 : 32));
-            DrawCircleV(c, r, b.pressed ? withA(b.accent, 222) : withA(Color{13, 15, 22, 206}, 206));
+            DrawCircleV(Vector2{c.x, c.y + 2.5f * scale}, r + 1.5f * scale, withA(black, 105));
+            if (b.pressed)
+                DrawCircleV(c, r * 1.15f, withA(b.accent, 90));
+            DrawCircleV(c, r, b.pressed ? withA(b.accent, 232) : withA(kHudInk, 165));
             if (!b.pressed)
-                DrawCircleV(c, r * 0.84f, withA(b.accent, 20));
-            DrawCircleSector(Vector2{c.x, c.y - r * 0.06f}, r * 0.86f, 208.0f, 332.0f, 12,
-                             withA(Color{255, 255, 255, 42}, b.pressed ? 68 : 34));
-            // Recessed inner bezel ring + outer chamfered colored metal rim
-            DrawRing(c, r * 0.84f, r * 0.865f, 0.0f, 360.0f, 20, withA(Color{255, 255, 255, 55}, b.pressed ? 120 : 48));
-            DrawRing(c, r - std::max(2.4f, 3.8f * scale), r, 0.0f, 360.0f, 24, withA(b.accent, b.pressed ? 255 : 236));
+                DrawRing(c, r * 0.80f, r * 0.83f, 200.0f, 340.0f, 14, withA(Color{255, 255, 255, 255}, 38));
+            DrawRing(c, r - rim, r, 0.0f, 360.0f, 32, withA(b.accent, b.pressed ? 255 : 215));
+
+            drawIcon(b.icon, c.x, c.y - r * 0.12f, r * 0.40f, fg);
+            if (b.label && b.label[0])
+            {
+                const int fs = std::max(10, static_cast<int>(r * 0.22f));
+                drawLabel(b.label, c.x, c.y + r * 0.34f, fs, b.pressed ? kHudInk : kHudBone, !b.pressed);
+            }
+            // PS shape chip on the upper-right rim
+            if (b.sym != PsSym::None)
+            {
+                const float cr = std::max(9.0f, r * 0.25f);
+                const Vector2 cc{c.x + r * 0.72f, c.y - r * 0.72f};
+                DrawCircleV(Vector2{cc.x, cc.y + 1.5f * scale}, cr + 1.0f, withA(black, 130));
+                DrawCircleV(cc, cr, b.pressed ? withA(kHudInk, 240) : withA(b.accent, 238));
+                drawPsShape(b.sym, cc.x, cc.y, cr * 0.56f, b.pressed ? withA(b.accent, 255) : withA(kHudInk, 255),
+                            std::max(1.4f, cr * 0.17f));
+            }
         }
 
-        // 1. Crisp PS2 Symbol at top of button (>= 10px native bitmap legibility)
-        if (b.psSymbol && b.psSymbol[0])
-        {
-            const int symFs = std::max(10, static_cast<int>(r * 0.24f));
-            drawLabel(b.psSymbol, b.cx, b.cy - r * 0.69f, symFs, b.pressed ? WHITE : withA(b.accent, 252));
-        }
-
-        // 2. Centered Custom Monster Icon
-        const bool hasSub = (b.sub && b.sub[0] && r >= 46.0f);
-        const float iconY = b.cy - (hasSub ? 0.11f : 0.07f) * r;
-        drawIcon(b.icon, b.cx, iconY, r * 0.39f, b.pressed ? WHITE : withA(b.accent, 252));
-
-        // 3. Crisp Primary Action Label below icon (>= 10px guaranteed)
-        if (b.label && b.label[0])
-        {
-            const int fs = std::max(10, static_cast<int>(r * (hasSub ? 0.25f : 0.27f)));
-            drawLabel(b.label, b.cx, b.cy + r * (hasSub ? 0.29f : 0.33f), fs, Color{252, 248, 240, 255});
-        }
-
-        // 4. Optional Sub-label only when button is spacious enough for >= 10px
-        if (hasSub)
-        {
-            drawLabel(b.sub, b.cx, b.cy + r * 0.58f, 10, b.pressed ? Color{255, 240, 210, 245} : withA(b.accent, 225));
-        }
-
-        // 5. If in edit mode and selected, draw a glowing neon selector
         if (g_editMode && b.elemId == g_selectedElement)
-        {
-            DrawRing(c, r + 4.0f, r + 8.5f + 3.0f * pulseEdit, 0.0f, 360.0f, 24, Color{80, 255, 140, 235});
-        }
+            DrawRing(c, b.r + 4.0f, b.r + 8.5f + 3.0f * pulseEdit, 0.0f, 360.0f, 24, Color{80, 255, 140, 235});
     }
 
-    void drawPill(const Rectangle &rc, const char *txt, const char *sym, Icon ic, Color accent, bool pressed, float scale, bool selectedInEdit)
+    // Lobe geometry of the unified ULTI selector (shared by touch logic and drawing, screen-edge safe)
+    inline float ultiLobeOffset(float r) { return r * 1.92f; }
+    inline float ultiLobeRadius(float r) { return r * 0.78f; }
+
+    inline void computeUltiLobes(Vector2 c, float r, float sw, float sh, Vector2 &outL, Vector2 &outR)
     {
-        (void)sym;
-        const Rectangle shRc{rc.x, rc.y + 2.5f * scale, rc.width, rc.height};
-        DrawRectangleRounded(shRc, 0.5f, 8, withA(Color{0, 0, 0, 120}, 120));
-        DrawRectangleRounded(rc, 0.5f, 8, pressed ? withA(accent, 224) : withA(Color{13, 15, 22, 206}, 206));
-        if (!pressed)
-            DrawRectangleRounded(rc, 0.5f, 8, withA(accent, 18));
-        const Rectangle inRc{rc.x + 2.0f * scale, rc.y + 2.0f * scale, std::max(4.0f, rc.width - 4.0f * scale), std::max(4.0f, rc.height - 4.0f * scale)};
-        DrawRectangleRoundedLinesEx(inRc, 0.5f, 8, 1.0f, withA(Color{255, 255, 255, 45}, pressed ? 105 : 38));
-        DrawRectangleRoundedLinesEx(rc, 0.5f, 8, std::max(1.6f, 2.4f * scale), withA(accent, pressed ? 255 : 235));
+        const float off = ultiLobeOffset(r);
+        const float lr = ultiLobeRadius(r);
+        const float margin = lr + 10.0f;
+        outL = Vector2{c.x - off, c.y};
+        outR = Vector2{c.x + off, c.y};
+        if (outR.x > sw - margin)
+        {
+            const float altY = (c.y - off * 0.96f >= margin) ? (c.y - off * 0.96f) : (c.y + off * 0.96f);
+            outR = Vector2{std::min(sw - margin, c.x - off * 0.08f), altY};
+        }
+        if (outL.x < margin)
+        {
+            const float altY = (c.y - off * 0.96f >= margin) ? (c.y - off * 0.96f) : (c.y + off * 0.96f);
+            outL = Vector2{std::max(margin, c.x + off * 0.08f), altY};
+        }
+        outL.x = std::clamp(outL.x, margin, std::max(margin, sw - margin));
+        outL.y = std::clamp(outL.y, margin, std::max(margin, sh - margin));
+        outR.x = std::clamp(outR.x, margin, std::max(margin, sw - margin));
+        outR.y = std::clamp(outR.y, margin, std::max(margin, sh - margin));
+    }
+
+    // sel: -1 none, 0 left (Special [ ]+X), 1 right (Roar /\+O)
+    void drawUltiButton(const ActionBtn &b, int sel, bool open, float pulse, float pulseEdit,
+                        const HudStrings &hs, Vector2 leftPos, Vector2 rightPos)
+    {
+        const Vector2 c{b.cx, b.cy};
+        const float r = b.r;
+        const float sc = b.scale;
+        const Color black{0, 0, 0, 255};
+
+        if (open)
+        {
+            const float lr = ultiLobeRadius(r);
+            const Vector2 lobes[2] = {leftPos, rightPos};
+            for (int side = 0; side < 2; ++side)
+            {
+                const Vector2 lc = lobes[side];
+                const Color col = (side == 0) ? kUltiSpecial : kUltiRoar;
+                const bool on = (sel == side);
+                const float dx = lc.x - c.x, dy = lc.y - c.y;
+                const float dist = std::max(1.0f, std::hypot(dx, dy));
+                const float ux = dx / dist, uy = dy / dist;
+                const float px = -uy, py = ux;
+                const Vector2 p0{c.x + ux * r * 0.92f, c.y + uy * r * 0.92f};
+                const Vector2 p1{lc.x - ux * lr * 0.92f, lc.y - uy * lr * 0.92f};
+                DrawLineEx(p0, p1, std::max(1.8f, 2.6f * sc), withA(col, on ? 235 : 105));
+                const Vector2 mid{(p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f};
+                tri(Vector2{mid.x + ux * 7.5f * sc, mid.y + uy * 7.5f * sc},
+                    Vector2{mid.x - ux * 4.5f * sc + px * 6.5f * sc, mid.y - uy * 4.5f * sc + py * 6.5f * sc},
+                    Vector2{mid.x - ux * 4.5f * sc - px * 6.5f * sc, mid.y - uy * 4.5f * sc - py * 6.5f * sc},
+                    withA(col, on ? 255 : 170));
+
+                DrawPoly(Vector2{lc.x, lc.y + 2.5f * sc}, 6, lr + 2.0f * sc, 30.0f, withA(black, 115));
+                if (on)
+                    DrawPoly(lc, 6, lr * 1.20f, 30.0f, withA(col, 90));
+                DrawPoly(lc, 6, lr, 30.0f, on ? withA(col, 238) : withA(kHudInk, 195));
+                DrawPolyLinesEx(lc, 6, lr, 30.0f, std::max(1.8f, 2.8f * sc), withA(col, on ? 255 : 225));
+                drawIcon(side == 0 ? Icon::Star : Icon::Roar, lc.x + (side == 1 ? lr * 0.06f : 0.0f), lc.y - lr * 0.16f, lr * 0.38f,
+                         on ? kHudInk : withA(col, 250));
+                const int fs = std::max(10, static_cast<int>(lr * 0.25f));
+                drawLabel(side == 0 ? hs.ultiSpecial : hs.ultiRoar, lc.x, lc.y + lr * 0.30f, fs, on ? kHudInk : kHudBone, !on);
+            }
+        }
+
+        // Core radioactive hexagon
+        const bool lit = open || b.pressed;
+        DrawPoly(Vector2{c.x, c.y + 2.8f * sc}, 6, r + 2.0f * sc, 30.0f, withA(black, 110));
+        DrawPolyLinesEx(c, 6, r * 1.13f, 30.0f, std::max(1.2f, 1.8f * sc), withA(kUltiAtom, lit ? 175 : int(40 + 70 * pulse)));
+        DrawPoly(c, 6, r, 30.0f, lit ? withA(kUltiAtom, 55) : withA(kHudInk, 168));
+        DrawPolyLinesEx(c, 6, r, 30.0f, std::max(2.0f, 2.8f * sc), withA(kUltiAtom, 238));
+        drawIcon(Icon::Atom, c.x, c.y - r * 0.12f, r * 0.42f, withA(kUltiAtom, 252));
+        drawLabel(hs.ulti, c.x, c.y + r * 0.36f, std::max(10, static_cast<int>(r * 0.22f)), kHudBone);
+        if (!open)
+        {
+            // Subtle directional chevrons hinting left/right abilities
+            const float h = r * 0.12f;
+            tri(Vector2{c.x - r * 0.82f, c.y}, Vector2{c.x - r * 0.64f, c.y - h}, Vector2{c.x - r * 0.64f, c.y + h}, withA(kUltiSpecial, 220));
+            tri(Vector2{c.x + r * 0.82f, c.y}, Vector2{c.x + r * 0.64f, c.y + h}, Vector2{c.x + r * 0.64f, c.y - h}, withA(kUltiRoar, 220));
+        }
+
+        if (g_editMode && b.elemId == g_selectedElement)
+            DrawPolyLinesEx(c, 6, r + 6.0f + 3.0f * pulseEdit, 30.0f, 3.0f, Color{80, 255, 140, 235});
+    }
+
+    void drawPill(const Rectangle &rc, const char *txt, Icon ic, Color accent, bool pressed, float scale, bool selectedInEdit)
+    {
+        DrawRectangleRounded(Rectangle{rc.x, rc.y + 2.0f * scale, rc.width, rc.height}, 0.5f, 8, withA(Color{0, 0, 0, 255}, 105));
+        DrawRectangleRounded(rc, 0.5f, 8, pressed ? withA(accent, 228) : withA(kHudInk, 165));
+        DrawRectangleRoundedLinesEx(rc, 0.5f, 8, std::max(1.4f, 2.0f * scale), withA(accent, pressed ? 255 : 205));
 
         const float is = rc.height * 0.25f;
-        const int fs = std::max(10, static_cast<int>(rc.height * 0.38f));
+        const int fs = std::max(10, static_cast<int>(rc.height * 0.36f));
         const int tw = MeasureText(txt, fs);
         const float total = is * 2.1f + 6.0f * scale + tw;
         const float x0 = rc.x + (rc.width - total) * 0.5f;
-        drawIcon(ic, x0 + is, rc.y + rc.height * 0.5f, is, pressed ? WHITE : accent);
-        DrawText(txt, static_cast<int>(x0 + is * 2.1f + 6.0f * scale) + 1, static_cast<int>(rc.y + (rc.height - fs) * 0.5f) + 1, fs,
-                 withA(Color{0, 0, 0, 210}, 210));
-        DrawText(txt, static_cast<int>(x0 + is * 2.1f + 6.0f * scale), static_cast<int>(rc.y + (rc.height - fs) * 0.5f), fs,
-                 withA(Color{252, 248, 240, 255}, 255));
+        drawIcon(ic, x0 + is, rc.y + rc.height * 0.5f, is, pressed ? kHudInk : withA(accent, 245));
+        const int tx = static_cast<int>(x0 + is * 2.1f + 6.0f * scale);
+        const int ty = static_cast<int>(rc.y + (rc.height - fs) * 0.5f);
+        if (!pressed)
+            DrawText(txt, tx + 1, ty + 1, fs, withA(Color{0, 0, 0, 210}, 210));
+        DrawText(txt, tx, ty, fs, pressed ? withA(kHudInk, 255) : withA(kHudBone, 255));
 
         if (g_editMode && selectedInEdit)
-        {
             DrawRectangleRoundedLinesEx(Rectangle{rc.x - 3.0f, rc.y - 3.0f, rc.width + 6.0f, rc.height + 6.0f}, 0.5f, 8, 3.0f, Color{80, 255, 140, 235});
-        }
     }
 }
 
@@ -1163,6 +1320,8 @@ void ps2AndroidClearTouchPad()
 {
     g_touchOwners.clear();
     g_prevTouchActiveMask = 0u;
+    g_ultiDrawerOpen = false;
+    g_ultiDrawerUntil = 0.0;
     std::lock_guard<std::mutex> lock(g_touchLatchMutex);
     g_touchPendingTapMask = 0u;
     for (auto &t : g_touchTapUntil)
@@ -1183,11 +1342,29 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
 
     const float baseScale = std::min(sw / 1280.0f, sh / 720.0f);
     const int touchCount = GetTouchPointCount();
+    const double nowTime = GetTime();
 
-    // Prune released touch IDs
+    // Prune released touch IDs (and finalize unified ULTI tap-vs-slide state on finger lift)
     g_touchOwners.erase(
         std::remove_if(g_touchOwners.begin(), g_touchOwners.end(),
-                       [&](const TouchOwner &o) { return findTouchIndexById(o.id, touchCount) < 0; }),
+                       [&](const TouchOwner &o) {
+                           if (findTouchIndexById(o.id, touchCount) >= 0)
+                               return false;
+                           if (o.kind == OWN_ULTI)
+                           {
+                               if (o.dragEngaged || o.sub == 10)
+                               {
+                                   g_ultiDrawerOpen = false;
+                                   g_ultiDrawerUntil = 0.0;
+                               }
+                               else if (o.sub == 0)
+                               {
+                                   g_ultiDrawerOpen = true;
+                                   g_ultiDrawerUntil = nowTime + 3.5;
+                               }
+                           }
+                           return true;
+                       }),
         g_touchOwners.end());
     if (g_dragTouchId >= 0 && findTouchIndexById(g_dragTouchId, touchCount) < 0)
     {
@@ -1265,7 +1442,6 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             }
         }
     }
-    const double nowTime = GetTime();
     const bool backPressed = IsKeyPressed(KEY_BACK);
     if (!g_editMode && ((launcherHit && !g_prevLauncherDown) || backPressed))
     {
@@ -1307,12 +1483,12 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     // Draw independent top buttons (always visible even when touch controls are hidden so player can always return to Launcher/Settings)
     const HudStrings &hs = hudStrings();
     {
-        const Color gold{212, 163, 89, 255};
+        const Color gold{214, 170, 98, 255};
         auto drawTopBtn = [&](const Rectangle &rc, float sc, const char *label, Color bg, Color border, Color txtCol, bool selInEdit) {
-            const int fs = std::max(9, static_cast<int>(11.0f * baseScale * sc));
-            DrawRectangleRounded(Rectangle{rc.x, rc.y + 2.0f * baseScale, rc.width, rc.height}, 0.5f, 8, withA(Color{0, 0, 0, 125}, 125));
+            const int fs = std::max(9, static_cast<int>(10.5f * baseScale * sc));
+            DrawRectangleRounded(Rectangle{rc.x, rc.y + 1.5f * baseScale, rc.width, rc.height}, 0.5f, 8, withA(Color{0, 0, 0, 255}, 95));
             DrawRectangleRounded(rc, 0.5f, 8, bg);
-            DrawRectangleRoundedLinesEx(rc, 0.5f, 8, std::max(1.1f, 1.4f * baseScale), border);
+            DrawRectangleRoundedLinesEx(rc, 0.5f, 8, std::max(1.0f, 1.25f * baseScale), border);
             drawLabel(label, rc.x + rc.width * 0.5f, rc.y + (rc.height - fs) * 0.5f, fs, txtCol);
             if (g_editMode && selInEdit)
             {
@@ -1321,18 +1497,18 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             }
         };
 
-        const Color launchBg = launcherConfirmActive ? withA(Color{198, 46, 36, 235}, 235) : withA(Color{14, 17, 25, 212}, 212);
-        const Color launchBorder = launcherConfirmActive ? Color{255, 135, 95, 255} : withA(Color{225, 130, 75, 225}, 225);
+        const Color launchBg = launcherConfirmActive ? withA(Color{198, 46, 36, 255}, 232) : withA(kHudInk, 155);
+        const Color launchBorder = launcherConfirmActive ? Color{255, 140, 100, 255} : withA(Color{230, 132, 78, 255}, 185);
         drawTopBtn(launcherRect, g_hud.menuBtnScale, launcherConfirmActive ? hs.exitConfirm : hs.launcher,
-                   launchBg, launchBorder, launcherConfirmActive ? WHITE : Color{255, 215, 175, 245}, g_selectedElement == ELEM_TOP_MENU);
+                   launchBg, launchBorder, launcherConfirmActive ? WHITE : Color{250, 218, 184, 245}, g_selectedElement == ELEM_TOP_MENU);
 
         drawTopBtn(toggleRect, g_hud.hideBtnScale, g_showTouchOverlay ? hs.hide : hs.show,
-                   withA(Color{14, 17, 25, 212}, 212), withA(gold, 210), Color{245, 232, 205, 245}, g_selectedElement == ELEM_TOP_HIDE);
+                   withA(kHudInk, 155), withA(gold, 175), kHudBone, g_selectedElement == ELEM_TOP_HIDE);
 
-        const Color editBorder = g_editMode ? Color{80, 220, 120, 255} : withA(gold, 215);
+        const Color editBorder = g_editMode ? Color{80, 225, 130, 255} : withA(gold, 175);
         drawTopBtn(editRect, g_hud.editBtnScale, hs.edit,
-                   withA(Color{14, 17, 25, 212}, 212), editBorder,
-                   g_editMode ? Color{100, 255, 150, 255} : Color{245, 232, 205, 245}, g_selectedElement == ELEM_TOP_EDIT);
+                   withA(kHudInk, 155), editBorder,
+                   g_editMode ? Color{110, 255, 155, 255} : kHudBone, g_selectedElement == ELEM_TOP_EDIT);
 
         if (launcherConfirmActive)
         {
@@ -1349,6 +1525,8 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
 
     if (!g_showTouchOverlay)
     {
+        g_ultiDrawerOpen = false;
+        g_ultiDrawerUntil = 0.0;
         g_touchOwners.erase(
             std::remove_if(g_touchOwners.begin(), g_touchOwners.end(),
                            [](const TouchOwner &o) { return o.kind != OWN_TOP_UI; }),
@@ -1400,14 +1578,13 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     const float jmpX = actionBaseCx + g_hud.jumpDx;
     const float jmpY = actionBaseCy + faceDist + g_hud.jumpDy;
 
-    // Super Abilities (Ultis): twin crown badges above Heavy/Grab, clear of center dialogs
-    const float ulti1R = 44.0f * baseScale * g_hud.ulti1Scale;
-    const float ulti1X = (sw - 256.0f * baseScale) + g_hud.ulti1Dx;
-    const float ulti1Y = (sh - 438.0f * baseScale) + g_hud.ulti1Dy;
-
-    const float ulti2R = 44.0f * baseScale * g_hud.ulti2Scale;
-    const float ulti2X = (sw - 144.0f * baseScale) + g_hud.ulti2Dx;
-    const float ulti2Y = (sh - 434.0f * baseScale) + g_hud.ulti2Dy;
+    // Unified Super Ability selector (ULTI): press & slide left/right (or tap to expand) for Special ([ ]+X) or Roar (/\+O)
+    const float ultiR = 45.0f * baseScale * g_hud.ultiScale;
+    const float ultiX = actionBaseCx + g_hud.ultiDx;
+    const float ultiY = (sh - 436.0f * baseScale) + g_hud.ultiDy;
+    const float ultiLobeR = ultiLobeRadius(ultiR);
+    Vector2 ultiLeftPos{0.0f, 0.0f}, ultiRightPos{0.0f, 0.0f};
+    computeUltiLobes(Vector2{ultiX, ultiY}, ultiR, sw, sh, ultiLeftPos, ultiRightPos);
 
     // Shoulders
     const uint16_t lockMask = lockToggle ? PAD_R1 : uint16_t(PAD_L1 | PAD_R1);
@@ -1444,31 +1621,32 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     const float pauseY = 8.0f * baseScale + g_hud.pauseDy;
     const Rectangle pauseRc{pauseX, pauseY, pauseW, pauseH};
 
-    // Build the list of circular action buttons on stack (zero heap alloc per frame)
-    ActionBtn buttons[10] = {
+    // Build the list of action & shoulder buttons on stack (zero heap alloc per frame)
+    ActionBtn buttons[9] = {
         // Square: Light Attack / Punch / Ranged shot
-        {ELEM_ATTACK, atkX, atkY, atkR, baseScale * g_hud.attackScale, PAD_SQUARE, "[ ]", hs.attack, nullptr, Color{255, 146, 48, 255}, Icon::Claw, false},
+        {ELEM_ATTACK, atkX, atkY, atkR, baseScale * g_hud.attackScale, PAD_SQUARE, PsSym::Square, nullptr, hs.attack, Color{255, 152, 48, 255}, Icon::Claw, BtnShape::Disc, false},
         // Circle: Grab / Pick up / Throw / Climb
-        {ELEM_GRAB, grbX, grbY, grbR, baseScale * g_hud.grabScale, PAD_CIRCLE, "(O)", hs.grab, nullptr, Color{65, 222, 118, 255}, Icon::Grab, false},
+        {ELEM_GRAB, grbX, grbY, grbR, baseScale * g_hud.grabScale, PAD_CIRCLE, PsSym::Circle, nullptr, hs.grab, Color{66, 227, 134, 255}, Icon::Grab, BtnShape::Disc, false},
         // Triangle: Heavy Attack / Meteor Smash / Back in menus
-        {ELEM_HEAVY, hvyX, hvyY, hvyR, baseScale * g_hud.heavyScale, PAD_TRIANGLE, "(/\\)", hs.heavy, nullptr, Color{245, 68, 56, 255}, Icon::Smash, false},
+        {ELEM_HEAVY, hvyX, hvyY, hvyR, baseScale * g_hud.heavyScale, PAD_TRIANGLE, PsSym::Triangle, nullptr, hs.heavy, Color{242, 73, 63, 255}, Icon::Smash, BtnShape::Disc, false},
         // Cross: Jump / Fly / Confirm in menus
-        {ELEM_JUMP, jmpX, jmpY, jmpR, baseScale * g_hud.jumpScale, PAD_CROSS, "(X)", hs.jump, nullptr, Color{72, 168, 255, 255}, Icon::Jump, false},
+        {ELEM_JUMP, jmpX, jmpY, jmpR, baseScale * g_hud.jumpScale, PAD_CROSS, PsSym::Cross, nullptr, hs.jump, Color{69, 176, 255, 255}, Icon::Jump, BtnShape::Disc, false},
 
-        // Super Abilities
-        {ELEM_ULTI1, ulti1X, ulti1Y, ulti1R, baseScale * g_hud.ulti1Scale, uint16_t(PAD_SQUARE | PAD_CROSS), "[ ]+X", hs.ulti1, nullptr, Color{255, 212, 58, 255}, Icon::Star, true},
-        {ELEM_ULTI2, ulti2X, ulti2Y, ulti2R, baseScale * g_hud.ulti2Scale, uint16_t(PAD_TRIANGLE | PAD_CIRCLE), "/\\+O", hs.ulti2, nullptr, Color{202, 102, 255, 255}, Icon::Roar, true},
+        // Unified Super Ability (press & slide < / > or tap to expand Special & Roar)
+        {ELEM_ULTI, ultiX, ultiY, ultiR, baseScale * g_hud.ultiScale, 0u, PsSym::None, nullptr, hs.ulti, kUltiAtom, Icon::Atom, BtnShape::Disc, true},
 
-        // Shoulders
-        {ELEM_LOCK, lockX, lockY, lockR, baseScale * g_hud.lockScale, lockMask, lockToggle ? "R1" : "L1+R1", hs.lock, nullptr, Color{255, 108, 68, 255}, Icon::Target, false},
-        {ELEM_SHIELD, shieldX, shieldY, shieldR, baseScale * g_hud.shieldScale, blockMask, lockToggle ? "L1" : "R2", hs.shield, nullptr, Color{84, 218, 248, 255}, Icon::Shield, false},
-        {ELEM_DODGEL, dodgeLX, dodgeLY, dodgeLR, baseScale * g_hud.dodgeLScale, dodgeLMask, lockToggle ? "L2" : "L1", hs.dodgeL, nullptr, Color{218, 214, 208, 255}, Icon::DodgeL, false},
-        {ELEM_DODGER, dodgeRX, dodgeRY, dodgeRR, baseScale * g_hud.dodgeRScale, dodgeRMask, lockToggle ? "R2" : "R1", hs.dodgeR, nullptr, Color{218, 214, 208, 255}, Icon::DodgeR, false},
+        // Shoulders (distinct rounded tab silhouette)
+        {ELEM_LOCK, lockX, lockY, lockR, baseScale * g_hud.lockScale, lockMask, PsSym::None, lockToggle ? "R1" : "L1+R1", hs.lock, Color{255, 112, 68, 255}, Icon::Target, BtnShape::Tab, false},
+        {ELEM_SHIELD, shieldX, shieldY, shieldR, baseScale * g_hud.shieldScale, blockMask, PsSym::None, lockToggle ? "L1" : "R2", hs.shield, Color{78, 218, 248, 255}, Icon::Shield, BtnShape::Tab, false},
+        {ELEM_DODGEL, dodgeLX, dodgeLY, dodgeLR, baseScale * g_hud.dodgeLScale, dodgeLMask, PsSym::None, lockToggle ? "L2" : "L1", hs.dodgeL, Color{216, 212, 204, 255}, Icon::DodgeL, BtnShape::Tab, false},
+        {ELEM_DODGER, dodgeRX, dodgeRY, dodgeRR, baseScale * g_hud.dodgeRScale, dodgeRMask, PsSym::None, lockToggle ? "R2" : "R1", hs.dodgeR, Color{216, 212, 204, 255}, Icon::DodgeR, BtnShape::Tab, false},
     };
 
     // ---------------- HUD EDIT MODE LOGIC & CONTROLS ----------------
     if (g_editMode)
     {
+        g_ultiDrawerOpen = false;
+        g_ultiDrawerUntil = 0.0;
         // Dark translucent edit curtain
         DrawRectangle(0, 0, static_cast<int>(sw), static_cast<int>(sh), Color{0, 0, 0, 130});
 
@@ -1759,6 +1937,66 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
     float camDragDx = 0.0f, camDragDy = 0.0f;
     bool tauntPr = false;
     bool pausePr = false;
+    int ultiSel = -1;     // -1 none, 0 left (Special [ ]+X), 1 right (Roar /\+O)
+    bool ultiHeld = false;
+
+    auto evalUltiSlide = [&](Vector2 p) -> int {
+        const float dL = std::hypot(p.x - ultiLeftPos.x, p.y - ultiLeftPos.y);
+        const float dR = std::hypot(p.x - ultiRightPos.x, p.y - ultiRightPos.y);
+        const float dC = std::hypot(p.x - ultiX, p.y - ultiY);
+        if (dL <= ultiLobeR * 1.25f && dL <= dR)
+            return 0;
+        if (dR <= ultiLobeR * 1.25f && dR < dL)
+            return 1;
+        if (dC < ultiR * 0.52f)
+            return -1;
+        const float vx = p.x - ultiX, vy = p.y - ultiY;
+        const float lx = ultiLeftPos.x - ultiX, ly = ultiLeftPos.y - ultiY;
+        const float rx = ultiRightPos.x - ultiX, ry = ultiRightPos.y - ultiY;
+        const float lLen2 = std::max(1.0f, lx * lx + ly * ly);
+        const float rLen2 = std::max(1.0f, rx * rx + ry * ry);
+        const float projL = (vx * lx + vy * ly) / lLen2;
+        const float projR = (vx * rx + vy * ry) / rLen2;
+        if (projL >= 0.38f && projL >= projR)
+            return 0;
+        if (projR >= 0.38f && projR > projL)
+            return 1;
+        return -1;
+    };
+
+    auto applyUltiOwner = [&](TouchOwner &ow, Vector2 p) {
+        ultiHeld = true;
+        g_ultiDrawerOpen = true;
+        g_ultiDrawerUntil = nowTime + 3.5;
+        for (ActionBtn &b : buttons)
+        {
+            if (b.elemId == ELEM_ULTI)
+            {
+                b.pressed = true;
+                break;
+            }
+        }
+        int side = -1;
+        if (ow.sub == 1)
+            side = 0;
+        else if (ow.sub == 2)
+            side = 1;
+        else
+            side = evalUltiSlide(p);
+
+        if (side == 0)
+        {
+            ultiSel = 0;
+            ow.dragEngaged = true;
+            activeMask |= uint16_t(PAD_SQUARE | PAD_CROSS);
+        }
+        else if (side == 1)
+        {
+            ultiSel = 1;
+            ow.dragEngaged = true;
+            activeMask |= uint16_t(PAD_TRIANGLE | PAD_CIRCLE);
+        }
+    };
 
     auto applyDpadTouch = [&](Vector2 p) {
         bool anyDir = false;
@@ -1867,12 +2105,18 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                         it->kind = OWN_NONE, it->sub = -1;
                 }
             }
+            else if (it->kind == OWN_ULTI)
+            {
+                const float maxUltiDrag = ultiLobeOffset(ultiR) + ultiLobeR * 2.4f + 40.0f * baseScale;
+                if (std::hypot(p.x - ultiX, p.y - ultiY) > maxUltiDrag && jumpDist > 96.0f * baseScale)
+                    eraseOwner = true;
+            }
             else if (it->kind == OWN_BTN)
             {
                 const ActionBtn *matched = nullptr;
                 for (const ActionBtn &b : buttons)
                 {
-                    if (b.elemId == it->sub)
+                    if (b.elemId == it->sub && !b.ulti)
                     {
                         matched = &b;
                         break;
@@ -1882,12 +2126,26 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                 {
                     eraseOwner = true;
                 }
-                else if (std::hypot(p.x - matched->cx, p.y - matched->cy) > matched->r + 10.0f * matched->scale)
+                else
                 {
-                    if (jumpDist > 48.0f * baseScale)
-                        eraseOwner = true;
+                    bool outside = false;
+                    if (matched->shape == BtnShape::Tab)
+                    {
+                        const float m = 10.0f * matched->scale;
+                        const float hw = matched->r * 0.98f + m, hh = matched->r * 0.78f + m;
+                        outside = (std::fabs(p.x - matched->cx) > hw || std::fabs(p.y - matched->cy) > hh);
+                    }
                     else
-                        it->kind = OWN_NONE, it->sub = -1;
+                    {
+                        outside = (std::hypot(p.x - matched->cx, p.y - matched->cy) > matched->r + 10.0f * matched->scale);
+                    }
+                    if (outside)
+                    {
+                        if (jumpDist > 48.0f * baseScale)
+                            eraseOwner = true;
+                        else
+                            it->kind = OWN_NONE, it->sub = -1;
+                    }
                 }
             }
             else if (it->kind == OWN_TAUNT || it->kind == OWN_PAUSE)
@@ -1910,7 +2168,7 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         for (int t = 0; t < touchCount; ++t)
         {
             const int tid = GetTouchPointId(t);
-            const TouchOwner *ow = findTouchOwner(tid);
+            TouchOwner *ow = findTouchOwner(tid);
             if (!ow)
                 continue;
             const Vector2 p = GetTouchPosition(t);
@@ -1922,10 +2180,13 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
             case OWN_DPAD:
                 applyDpadTouch(p);
                 break;
+            case OWN_ULTI:
+                applyUltiOwner(*ow, p);
+                break;
             case OWN_BTN:
                 for (ActionBtn &b : buttons)
                 {
-                    if (b.elemId == ow->sub)
+                    if (b.elemId == ow->sub && !b.ulti)
                     {
                         b.pressed = true;
                         activeMask |= b.mask;
@@ -2004,18 +2265,78 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                 }
             }
 
-            // Circular action & shoulder buttons (exact visual circle)
-            for (const ActionBtn &b : buttons)
+            // Unified ULTI wing lobes (when expanded) + center hexagon
+            if (g_ultiDrawerOpen)
             {
-                const float dist = std::hypot(p.x - b.cx, p.y - b.cy);
-                if (dist <= b.r)
+                const float dL = std::hypot(p.x - ultiLeftPos.x, p.y - ultiLeftPos.y);
+                if (dL <= ultiLobeR * 1.18f)
                 {
-                    const float score = (b.r > 1.0f) ? (dist / b.r) : dist;
+                    const float score = (dL / std::max(1.0f, ultiLobeR)) * 0.5f;
                     if (score < bestScore)
                     {
                         bestScore = score;
-                        bestKind = OWN_BTN;
-                        bestSub = b.elemId;
+                        bestKind = OWN_ULTI;
+                        bestSub = 1; // Direct tap on Left lobe (Special)
+                    }
+                }
+                const float dR = std::hypot(p.x - ultiRightPos.x, p.y - ultiRightPos.y);
+                if (dR <= ultiLobeR * 1.18f)
+                {
+                    const float score = (dR / std::max(1.0f, ultiLobeR)) * 0.5f;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        bestKind = OWN_ULTI;
+                        bestSub = 2; // Direct tap on Right lobe (Roar)
+                    }
+                }
+            }
+            {
+                const float dU = std::hypot(p.x - ultiX, p.y - ultiY);
+                if (dU <= ultiR)
+                {
+                    const float score = (ultiR > 1.0f) ? (dU / ultiR) : dU;
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        bestKind = OWN_ULTI;
+                        bestSub = g_ultiDrawerOpen ? 10 : 0;
+                    }
+                }
+            }
+
+            // Action discs & shoulder tabs (exact visual silhouette)
+            for (const ActionBtn &b : buttons)
+            {
+                if (b.ulti)
+                    continue;
+                if (b.shape == BtnShape::Tab)
+                {
+                    const float hw = b.r * 0.98f, hh = b.r * 0.78f;
+                    if (std::fabs(p.x - b.cx) <= hw && std::fabs(p.y - b.cy) <= hh)
+                    {
+                        const float score = std::max(std::fabs(p.x - b.cx) / std::max(1.0f, hw),
+                                                     std::fabs(p.y - b.cy) / std::max(1.0f, hh));
+                        if (score < bestScore)
+                        {
+                            bestScore = score;
+                            bestKind = OWN_BTN;
+                            bestSub = b.elemId;
+                        }
+                    }
+                }
+                else
+                {
+                    const float dist = std::hypot(p.x - b.cx, p.y - b.cy);
+                    if (dist <= b.r)
+                    {
+                        const float score = (b.r > 1.0f) ? (dist / b.r) : dist;
+                        if (score < bestScore)
+                        {
+                            bestScore = score;
+                            bestKind = OWN_BTN;
+                            bestSub = b.elemId;
+                        }
                     }
                 }
             }
@@ -2041,7 +2362,8 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
 
             if (bestKind != OWN_NONE)
             {
-                g_touchOwners.push_back({tid, bestKind, bestSub, p});
+                g_touchOwners.push_back({tid, bestKind, bestSub, p, p, (bestKind == OWN_ULTI && (bestSub == 1 || bestSub == 2))});
+                TouchOwner &added = g_touchOwners.back();
                 switch (bestKind)
                 {
                 case OWN_STICK:
@@ -2050,10 +2372,13 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                 case OWN_DPAD:
                     applyDpadTouch(p);
                     break;
+                case OWN_ULTI:
+                    applyUltiOwner(added, p);
+                    break;
                 case OWN_BTN:
                     for (ActionBtn &b : buttons)
                     {
-                        if (b.elemId == bestSub)
+                        if (b.elemId == bestSub && !b.ulti)
                         {
                             b.pressed = true;
                             activeMask |= b.mask;
@@ -2090,6 +2415,10 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
                         CheckCollisionPointRec(p, editRect) || CheckCollisionPointRec(p, tauntRc) ||
                         CheckCollisionPointRec(p, pauseRc))
                         inSafeZone = false;
+                    if (g_ultiDrawerOpen &&
+                        (std::hypot(p.x - ultiLeftPos.x, p.y - ultiLeftPos.y) < ultiLobeR + buf ||
+                         std::hypot(p.x - ultiRightPos.x, p.y - ultiRightPos.y) < ultiLobeR + buf))
+                        inSafeZone = false;
                     for (const ActionBtn &b : buttons)
                     {
                         if (std::hypot(p.x - b.cx, p.y - b.cy) < b.r + buf)
@@ -2117,72 +2446,83 @@ void ps2AndroidDrawTouchOverlay(bool lockToggle)
         }
     }
 
-    const Color steel{210, 206, 200, 255};
-    // Contoured D-Pad center housing hub + shadow
-    DrawCircleV(Vector2{dpadCx, dpadCy + 2.0f * dpadScale}, dpadStep * 0.52f, withA(Color{0, 0, 0, 110}, 110));
-    DrawCircleV(Vector2{dpadCx, dpadCy}, dpadStep * 0.48f, withA(Color{16, 18, 25, 185}, 185));
-    DrawRing(Vector2{dpadCx, dpadCy}, dpadStep * 0.44f, dpadStep * 0.48f, 0.0f, 360.0f, 24, withA(steel, 95));
+    if (g_ultiDrawerOpen && !ultiHeld && nowTime > g_ultiDrawerUntil)
+    {
+        g_ultiDrawerOpen = false;
+        g_ultiDrawerUntil = 0.0;
+    }
+
+    const Color steel{212, 208, 200, 255};
+    // Minimalist tactical D-Pad
+    DrawCircleV(Vector2{dpadCx, dpadCy}, dpadStep * 0.38f, withA(kHudInk, 145));
+    DrawRing(Vector2{dpadCx, dpadCy}, dpadStep * 0.34f, dpadStep * 0.38f, 0.0f, 360.0f, 20, withA(steel, 80));
     for (const Dir &d : dirs)
     {
         const float x = dpadCx + d.dx * dpadStep, y = dpadCy + d.dy * dpadStep;
-        const Rectangle shRc{x - dpadHalf, y - dpadHalf + 2.0f * dpadScale, dpadHalf * 2, dpadHalf * 2};
+        const Rectangle shRc{x - dpadHalf, y - dpadHalf + 1.8f * dpadScale, dpadHalf * 2, dpadHalf * 2};
         const Rectangle rc{x - dpadHalf, y - dpadHalf, dpadHalf * 2, dpadHalf * 2};
         const bool pr = (activeMask & d.mask) != 0;
-        DrawRectangleRounded(shRc, 0.36f, 6, withA(Color{0, 0, 0, 115}, 115));
-        DrawRectangleRounded(rc, 0.36f, 6, pr ? withA(Color{235, 62, 48, 225}, 225) : withA(Color{16, 18, 25, 185}, 185));
-        DrawRectangleRoundedLinesEx(rc, 0.36f, 6, std::max(1.5f, 2.0f * dpadScale), pr ? withA(Color{255, 195, 140, 240}, 240) : withA(steel, 175));
+        DrawRectangleRounded(shRc, 0.34f, 6, withA(Color{0, 0, 0, 255}, 90));
+        DrawRectangleRounded(rc, 0.34f, 6, pr ? withA(Color{242, 73, 63, 255}, 228) : withA(kHudInk, 152));
+        DrawRectangleRoundedLinesEx(rc, 0.34f, 6, std::max(1.2f, 1.5f * dpadScale), pr ? withA(Color{255, 200, 150, 255}, 245) : withA(steel, 155));
         const float a = d.rot * 0.0174533f;
         auto rotp = [&](float px, float py) { return Vector2{x + px * std::cos(a) - py * std::sin(a), y + px * std::sin(a) + py * std::cos(a)}; };
-        tri(rotp(0, -dpadHalf * 0.52f), rotp(-dpadHalf * 0.50f, dpadHalf * 0.28f), rotp(dpadHalf * 0.50f, dpadHalf * 0.28f),
-            pr ? WHITE : withA(steel, 235));
+        tri(rotp(0, -dpadHalf * 0.46f), rotp(-dpadHalf * 0.44f, dpadHalf * 0.26f), rotp(dpadHalf * 0.44f, dpadHalf * 0.26f),
+            pr ? kHudInk : withA(steel, 225));
     }
 
-    // ---------------- Monster Movement Stick (drawn after unified touch dispatch)
+    // ---------------- Minimalist Kaiju Radar Movement Stick
     {
-        const Color gold{218, 168, 92, 255};
-        // Socket shadow & deep concave chassis
-        DrawCircleV(Vector2{stickCx, stickCy + 3.0f * baseScale}, stickR + 2.0f * baseScale, withA(Color{0, 0, 0, 115}, 115));
-        DrawCircleV(Vector2{stickCx, stickCy}, stickR, withA(Color{14, 16, 22, 165}, 165));
-        DrawRing(Vector2{stickCx, stickCy}, stickR * 0.58f, stickR * 0.60f, 0, 360, 24, withA(gold, 65));
-        DrawRing(Vector2{stickCx, stickCy}, stickR * 0.90f, stickR * 0.92f, 0, 360, 24, withA(Color{255, 255, 255, 28}, 28));
-        DrawRing(Vector2{stickCx, stickCy}, stickR - 3.2f * baseScale, stickR, 0, 360, 28, withA(gold, stickActive ? 230 : 185));
+        const Color brass{218, 174, 102, 255};
+        const Color crimson{238, 72, 56, 255};
+        DrawCircleV(Vector2{stickCx, stickCy + 2.5f * baseScale}, stickR + 1.5f * baseScale, withA(Color{0, 0, 0, 255}, 95));
+        DrawCircleV(Vector2{stickCx, stickCy}, stickR, withA(kHudInk, 136));
+        // Subtle seismograph crosshair ticks
+        DrawLineEx(Vector2{stickCx - stickR * 0.22f, stickCy}, Vector2{stickCx + stickR * 0.22f, stickCy}, std::max(1.0f, 1.2f * baseScale), withA(brass, 55));
+        DrawLineEx(Vector2{stickCx, stickCy - stickR * 0.22f}, Vector2{stickCx, stickCy + stickR * 0.22f}, std::max(1.0f, 1.2f * baseScale), withA(brass, 55));
+        DrawRing(Vector2{stickCx, stickCy}, stickR - std::max(1.8f, 2.4f * baseScale), stickR, 0, 360, 32, withA(brass, stickActive ? 235 : 175));
         for (int k = 0; k < 4; ++k)
         {
             const float a = k * 1.5708f;
-            const Vector2 tip{stickCx + std::cos(a) * stickR * 0.92f, stickCy + std::sin(a) * stickR * 0.92f};
-            const Vector2 l{stickCx + std::cos(a - 0.09f) * stickR * 0.80f, stickCy + std::sin(a - 0.09f) * stickR * 0.80f};
-            const Vector2 r{stickCx + std::cos(a + 0.09f) * stickR * 0.80f, stickCy + std::sin(a + 0.09f) * stickR * 0.80f};
-            tri(tip, l, r, withA(gold, stickActive ? 235 : 185));
+            const Vector2 tip{stickCx + std::cos(a) * stickR * 0.90f, stickCy + std::sin(a) * stickR * 0.90f};
+            const Vector2 l{stickCx + std::cos(a - 0.08f) * stickR * 0.80f, stickCy + std::sin(a - 0.08f) * stickR * 0.80f};
+            const Vector2 r{stickCx + std::cos(a + 0.08f) * stickR * 0.80f, stickCy + std::sin(a + 0.08f) * stickR * 0.80f};
+            tri(tip, l, r, withA(brass, stickActive ? 235 : 165));
         }
         if (stickActive)
-        {
-            DrawLineEx(Vector2{stickCx, stickCy}, Vector2{knobX, knobY}, 8.0f * baseScale, withA(Color{235, 64, 48, 85}, 85));
-            DrawLineEx(Vector2{stickCx, stickCy}, Vector2{knobX, knobY}, 3.5f * baseScale, withA(Color{255, 160, 95, 185}, 185));
-        }
-        // Sculpted domed thumb cap
-        const float kr = stickR * 0.42f;
-        DrawCircleV(Vector2{knobX, knobY + 2.5f * baseScale}, kr + 1.5f * baseScale, withA(Color{0, 0, 0, 125}, 125));
-        DrawCircleV(Vector2{knobX, knobY}, kr, stickActive ? withA(Color{232, 66, 50, 235}, 235) : withA(Color{185, 45, 38, 195}, 195));
-        DrawCircleSector(Vector2{knobX, knobY - kr * 0.08f}, kr * 0.82f, 205.0f, 335.0f, 12, withA(Color{255, 255, 255, 65}, 65));
-        DrawRing(Vector2{knobX, knobY}, kr * 0.52f, kr * 0.56f, 0, 360, 18, withA(Color{255, 210, 165, 95}, 95));
-        DrawRing(Vector2{knobX, knobY}, kr - 3.0f * baseScale, kr, 0, 360, 24, withA(Color{255, 198, 130, 225}, 225));
-        const int fs = std::max(10, static_cast<int>(12 * baseScale));
-        drawLabel(hs.move, stickCx, stickCy + stickR + 5.0f * baseScale, fs, withA(gold, 235));
+            DrawLineEx(Vector2{stickCx, stickCy}, Vector2{knobX, knobY}, std::max(2.0f, 3.0f * baseScale), withA(crimson, 155));
+        // Clean flat-rimmed thumb puck (no plastic glare)
+        const float kr = stickR * 0.40f;
+        DrawCircleV(Vector2{knobX, knobY + 2.0f * baseScale}, kr + 1.0f * baseScale, withA(Color{0, 0, 0, 255}, 115));
+        DrawCircleV(Vector2{knobX, knobY}, kr, stickActive ? withA(crimson, 232) : withA(Color{26, 20, 22, 255}, 200));
+        DrawRing(Vector2{knobX, knobY}, kr - std::max(2.0f, 2.8f * baseScale), kr, 0, 360, 24, stickActive ? withA(Color{255, 212, 160, 255}, 245) : withA(crimson, 225));
+        DrawCircleV(Vector2{knobX, knobY}, kr * 0.22f, stickActive ? withA(kHudInk, 220) : withA(crimson, 190));
+        const int fs = std::max(10, static_cast<int>(11.5f * baseScale));
+        drawLabel(hs.move, stickCx, stickCy + stickR + 5.0f * baseScale, fs, withA(brass, 220));
     }
 
-    // Draw all circular action buttons with their individual scales (single GetTime() call per frame)
-    const float hudTime = static_cast<float>(GetTime());
+    // Draw action & shoulder buttons first, then unified ULTI on top so expanded wings never hide under neighbors
+    const float hudTime = static_cast<float>(nowTime);
     const float pulseUlti = 0.5f + 0.5f * std::sin(hudTime * 3.6f);
     const float pulseEdit = g_editMode ? (0.5f + 0.5f * std::sin(hudTime * 6.0f)) : 0.0f;
+    const ActionBtn *ultiBtn = nullptr;
     for (const ActionBtn &b : buttons)
     {
-        drawActionButton(b, b.scale, pulseUlti, pulseEdit);
+        if (b.ulti)
+            ultiBtn = &b;
+        else
+            drawActionButton(b, b.scale, pulseEdit);
+    }
+    if (ultiBtn)
+    {
+        const bool ultiVisOpen = g_ultiDrawerOpen || (g_editMode && g_selectedElement == ELEM_ULTI);
+        drawUltiButton(*ultiBtn, ultiSel, ultiVisOpen, pulseUlti, pulseEdit, hs, ultiLeftPos, ultiRightPos);
     }
 
     // ---------------- Taunt + Pause
-    drawPill(tauntRc, hs.taunt, "SELECT", Icon::Taunt, Color{255, 120, 200, 255}, tauntPr,
+    drawPill(tauntRc, hs.taunt, Icon::Taunt, Color{240, 118, 198, 255}, tauntPr,
              baseScale * g_hud.tauntScale, g_selectedElement == ELEM_TAUNT);
-    drawPill(pauseRc, hs.pause, "START", Icon::Pause, Color{230, 57, 46, 255}, pausePr,
+    drawPill(pauseRc, hs.pause, Icon::Pause, Color{238, 68, 56, 255}, pausePr,
              baseScale * g_hud.pauseScale, g_selectedElement == ELEM_PAUSE);
 
     if (g_editMode)

@@ -7,7 +7,7 @@
 **Recompilación estática nativa (AOT) de *War of the Monsters* (PS2) para Android `arm64-v8a`, con renderizado OpenGL ES acelerado, cinemáticas MPEG-2 nativas, soporte NTSC-U y PAL, y HUD táctil 100% personalizable.**
 
 [![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(ARM64)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases)
-[![Release](https://img.shields.io/badge/Release-v1.2.0-E84435?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest)
+[![Release](https://img.shields.io/badge/Release-v1.3.0-E84435?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest)
 [![Architecture](https://img.shields.io/badge/ABI-arm64--v8a%20%2B%20NEON-E5A93C?style=for-the-badge)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android)
 
 [**Descargar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#-capturas-en-android) • [Características](#-características-principales) • [Instalación](#-instalación-rápida) • [Compilar desde cero](#-compilar-desde-el-código-fuente)
@@ -45,18 +45,22 @@ Capturas reales ejecutándose en un **POCO F5 Pro** (Snapdragon 8+ Gen 1) a 60 F
 ## Características Principales
 
 - **Compilación Estática Nativa (`arm64-v8a` Release `-O3`):** No es un emulador de PS2. El código MIPS del Emotion Engine está recompilado a C++20 nativo con motor dedicado sin emulación de GS/VU1/VIF1 (`PS2X_HW_EMU=0`), planificador ligero (`EeSchedulerGame`) y microcódigo VU0 nativo en C++.
-- **Optimizado para Fluidez y Baja Temperatura (v1.2.0):**
-  - **Batching GPU (`VtxStream`) + Multi-Hilo (`JobPool`):** Empaquetado unificado de quads/partículas (`RL_TRIANGLES`), ordenación por textura y aceleración multi-núcleo para evitar caídas de FPS en explosiones, destrucción de edificios y combates con 3-4 monstruos.
-  - Sincronización **VSync hardware a 60 Hz reales** en pantallas AMOLED de 90/120 Hz (`GameActivity` + `eglSwapInterval`), eliminando micro-tirones y reduciendo el calor del panel y CPU.
-  - Vectorización **ARM64 NEON (`sse2neon`)**, throttling inteligente de polvo (`dustTexture`), guardado JSON optimizado sin micro-pausas y selector **Partículas / Explosiones (`Optimizado` vs `Completo PS2`)**.
-  - **Nuevo Launcher Panorámico (v1.2.0):** Dashboard de 2 columnas con botón **✕ SALIR**, chip de perfil activo, **3 Perfiles de 1 Toque** (`Gama Media`, `Equilibrado`, `Ultra Calidad`), contador **FPS + ms** en tiempo real y regreso instantáneo al menú desde el dock superior **`MENU`** (o gesto Atrás).
+- **Optimizado para Combates de 4 Monstruos, Ultis y Destrucción (v1.3.0):**
+  - **Hilo EE sin sobrecarga PS2 VU1 muerta:** Se omiten los recorridos redundantes de sombras y lens flares destinados al hardware PS2 (`hierShadow`, `psObjectCull`), sumado a regulación adaptativa de partículas redundantes en origen (`Optimizado`) y copia quirúrgica de memoria FX.
+  - **Renderizado GPU / CPU acelerado (`VtxStream` + `JobPool`):** Skinning con matrices de huesos precompuestas, luces direccionales pretransformadas, presupuesto de 1 silueta de sombra por fotograma con desenfoque separable, recorte de overdraw cercano en ultis/rayos/escombros y shader opaco sin `discard` (Early-Z/LRZ).
+  - **Sincronización a 60 Hz reales** en paneles de 90/120 Hz (incluyendo refuerzo para HyperOS/MIUI en `GameActivity` + `eglSwapInterval`), vectorización **ARM64 NEON (`sse2neon`)** y selector **Partículas / Explosiones (`Optimizado` vs `Completo PS2`)**.
+- **Launcher Panorámico, Mods Opcionales y Control de Cámara (v1.3.0):**
+  - Dashboard de 2 columnas con pausa/reanudación en vivo (**`▶ REANUDAR PARTIDA`** sin perder progreso), botón **✕ SALIR**, **3 Perfiles de 1 Toque** (`Gama Media`, `Equilibrado`, `Ultra Calidad`), contador **FPS + ms** en tiempo real y soporte **Español / English / Português-BR**.
+  - **Sección `MODS Y DESBLOQUEOS`:** Interruptor opcional y 100% reversible **`Desbloquear Todo (100%)`** (todos los monstruos, trajes, escenarios y minijuegos disponibles al instante en memoria sin sobrescribir ni alterar tu `save.json` real).
+  - **Slider continuo de Sensibilidad de Cámara Táctil (`0.3x – 4.0x`, paso `0.1x`)** con movimiento 1:1 directo en pantalla.
 - **Compatibilidad NTSC-U (`SCUS_971.97`) y PAL (`SCES_512.24`):**
   - Descompresor multicapa `IE\x03\x04` (soporta archivos almacenados + deflate anidados de ediciones PAL para cargas entre niveles, portadas de cómic y texturas).
   - Mapeo automático de cinemáticas `.PSS` para discos europeos/PAL.
 - **Cinemáticas Completas (.PSS):** Decodificador MPEG-2 nativo integrado (`libmpeg2`) para intros, historia y la pantalla del autocine.
-- **HUD Táctil Totalmente Personalizable + Mandos:**
-  - Botones de combate dedicados, atajos para ataques especiales (**ULTI 1** / **ULTI 2**), fijado moderno con un toque (**R1**) y escudo en **L1**.
-  - Modo **AJUSTAR HUD** en tiempo real para mover, escalar cada botón individualmente y cambiar opacidad (guardado persistente en `hud_layout.ini`).
+- **HUD Táctil Temático Kaiju Atómico + Selector Unificado `ULTI` + Mandos (v1.3.0):**
+  - **Selector unificado `ULTI`:** Un solo botón hexagonal radiactivo despliega **`ESPECIAL` (`□+✕`)** a la izquierda y **`RUGIDO` (`△+○`)** a la derecha (funciona deslizando el dedo o tocando para abrir), dejando la pantalla más limpia.
+  - **Diseño minimalista temático Kaiju / años 50:** Siluetas diferenciadas por acción, íconos vectoriales de PlayStation, stick radar estilizado y botones de fijado (**R1**) y escudo (**L1**).
+  - Modo **AJUSTAR HUD** en tiempo real para mover, escalar cada botón (incluido el dock superior `MENU`/`OCULTAR`/`AJUSTAR`) y cambiar opacidad (guardado persistente en `hud_layout.ini`).
   - Soporte nativo para mandos Bluetooth / USB (con opción de ocultar el HUD táctil).
 - **Guardado Completo de Modo Aventura y Desbloqueables:** Persistencia nativa de partidas, progreso de historia, trajes y minijuegos desbloqueados.
 
@@ -103,7 +107,7 @@ WarOfTheMonsters-Android/
   3. Compila el APK en modo `Release -O3`:
      ```bash
      cd PS2Recomp/android
-     gradle assembleDebug
+     gradle assembleRelease
      ```
   4. Alinea y firma el APK resultante con `zipalign` y `apksigner`.
 

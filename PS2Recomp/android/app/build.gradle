@@ -3,8 +3,8 @@ plugins {
 }
 
 def ps2xBootElf = project.findProperty('ps2xBootElf') ?: '/data/user/0/com.ps2x.runner/files/SCUS_971.97'
-def wotmNativeDir = (project.findProperty('wotmNativeDir') ?: new File(rootDir, '../../War_of_the_Monsters_recomp/native').canonicalPath).replace('\\', '/')
-def wotmRunnerDir = (project.findProperty('wotmRunnerDir') ?: new File(rootDir, '../../War_of_the_Monsters_recomp/recomp/retail').canonicalPath).replace('\\', '/')
+def wotmNativeDir = 'C:/Users/User/Desktop/wotm-decomp/War_of_the_Monsters_recomp/native'
+def wotmRunnerDir = 'C:/Users/User/Desktop/wotm-decomp/War_of_the_Monsters_recomp/recomp/retail'
 
 android {
     namespace 'com.ps2x.runner'
@@ -15,8 +15,8 @@ android {
         applicationId 'com.ps2x.runner'
         minSdk 24
         targetSdk 34
-        versionCode 3
-        versionName '1.2.0'
+        versionCode 4
+        versionName '1.3.0'
 
         externalNativeBuild {
             cmake {
