@@ -2,122 +2,124 @@
 
 <img src="docs/cover.png" alt="War of the Monsters — Official PS2 Cover" width="360" />
 
-# War of the Monsters — Port Nativo para Android (ARM64)
+# War of the Monsters — Native Android Port (ARM64)
 
-**Recompilación estática nativa (AOT) de *War of the Monsters* (PS2) para Android `arm64-v8a`, con renderizado OpenGL ES acelerado, cinemáticas MPEG-2 nativas, soporte NTSC-U y PAL, y HUD táctil 100% personalizable.**
+**English** • [Español](README.es.md) • [Português (BR)](README.pt-BR.md)
+
+**Static Ahead-of-Time (AOT) recompilation of *War of the Monsters* (PS2) running natively on Android `arm64-v8a` — hardware-accelerated OpenGL ES rendering, native MPEG-2 FMV cutscenes, NTSC-U & PAL disc support, Kaiju-themed touch HUD with unified `ULTI` selector, and full controller support.**
 
 [![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(ARM64)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases)
 [![Release](https://img.shields.io/badge/Release-v1.3.0-E84435?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest)
 [![Architecture](https://img.shields.io/badge/ABI-arm64--v8a%20%2B%20NEON-E5A93C?style=for-the-badge)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android)
 
-[**Descargar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#-capturas-en-android) • [Características](#-características-principales) • [Instalación](#-instalación-rápida) • [Compilar desde cero](#-compilar-desde-el-código-fuente)
+[**Download APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Screenshots](#screenshots-on-android) • [Key Features](#key-features) • [Quick Install](#quick-install) • [Build from Source](#build-from-source)
 
 </div>
 
 ---
 
-> **Aviso Legal:** Este repositorio **NO contiene** archivos protegidos por derechos de autor de Sony Computer Entertainment ni de Incognito Entertainment (no incluye ISOs, BIOS, ejecutables ELF `SCUS_971.97` ni assets del juego). Debes proporcionar tu propia copia legal en formato `.iso` de *War of the Monsters* (PS2).
+> **Legal Notice:** This repository **does NOT contain** any copyrighted files from Sony Computer Entertainment or Incognito Entertainment (no ISOs, BIOS, `SCUS_971.97` ELF executables, or game assets are included). You must supply your own legally obtained PS2 `.iso` copy of *War of the Monsters*.
 
 ---
 
-## Capturas en Android
+## Screenshots on Android
 
-Capturas reales ejecutándose en un **POCO F5 Pro** (Snapdragon 8+ Gen 1) a 60 FPS nativos:
+Real gameplay captured on a **POCO F5 Pro** (Snapdragon 8+ Gen 1) running natively at 60 FPS:
 
-| Menú Principal (Autocine con FMV) | Selección de Monstruos |
+| Main Menu (Drive-In with FMV) | Monster Select |
 | :---: | :---: |
-| ![Menú Principal](docs/screenshots/01_main_menu_drivein.jpg) | ![Selección de Monstruos](docs/screenshots/02_character_select_congar.jpg) |
+| ![Main Menu](docs/screenshots/01_main_menu_drivein.jpg) | ![Monster Select](docs/screenshots/02_character_select_congar.jpg) |
 
-| Partidas Guardadas (Modo Aventura) | Desbloqueables y Fichas de Combate |
+| Save Files (Adventure Mode) | Unlockables & Battle Tokens |
 | :---: | :---: |
-| ![Partidas Guardadas](docs/screenshots/03_save_files_adventure.jpg) | ![Desbloqueables](docs/screenshots/04_monster_unlocks.jpg) |
+| ![Save Files](docs/screenshots/03_save_files_adventure.jpg) | ![Unlockables](docs/screenshots/04_monster_unlocks.jpg) |
 
-| Combate en Tsunopolis (Escalando edificios) | Combate en el Muelle (Efectos de humo NEON) |
+| Combat in Tsunopolis (Building Climbing) | Ocean Pier Battle (NEON Smoke Effects) |
 | :---: | :---: |
-| ![Combate en Tsunopolis](docs/screenshots/05_gameplay_tsunopolis_climb.jpg) | ![Combate en el Muelle](docs/screenshots/06_gameplay_ocean_pier.jpg) |
+| ![Tsunopolis Combat](docs/screenshots/05_gameplay_tsunopolis_climb.jpg) | ![Ocean Pier Combat](docs/screenshots/06_gameplay_ocean_pier.jpg) |
 
-| Vista Aérea sobre la Ciudad |
+| Aerial Rooftop View |
 | :---: |
-| ![Vista Aérea](docs/screenshots/07_gameplay_rooftop_view.jpg) |
+| ![Aerial Rooftop View](docs/screenshots/07_gameplay_rooftop_view.jpg) |
 
 ---
 
-## Características Principales
+## Key Features
 
-- **Compilación Estática Nativa (`arm64-v8a` Release `-O3`):** No es un emulador de PS2. El código MIPS del Emotion Engine está recompilado a C++20 nativo con motor dedicado sin emulación de GS/VU1/VIF1 (`PS2X_HW_EMU=0`), planificador ligero (`EeSchedulerGame`) y microcódigo VU0 nativo en C++.
-- **Optimizado para Combates de 4 Monstruos, Ultis y Destrucción (v1.3.0):**
-  - **Hilo EE sin sobrecarga PS2 VU1 muerta:** Se omiten los recorridos redundantes de sombras y lens flares destinados al hardware PS2 (`hierShadow`, `psObjectCull`), sumado a regulación adaptativa de partículas redundantes en origen (`Optimizado`) y copia quirúrgica de memoria FX.
-  - **Renderizado GPU / CPU acelerado (`VtxStream` + `JobPool`):** Skinning con matrices de huesos precompuestas, luces direccionales pretransformadas, presupuesto de 1 silueta de sombra por fotograma con desenfoque separable, recorte de overdraw cercano en ultis/rayos/escombros y shader opaco sin `discard` (Early-Z/LRZ).
-  - **Sincronización a 60 Hz reales** en paneles de 90/120 Hz (incluyendo refuerzo para HyperOS/MIUI en `GameActivity` + `eglSwapInterval`), vectorización **ARM64 NEON (`sse2neon`)** y selector **Partículas / Explosiones (`Optimizado` vs `Completo PS2`)**.
-- **Launcher Panorámico, Mods Opcionales y Control de Cámara (v1.3.0):**
-  - Dashboard de 2 columnas con pausa/reanudación en vivo (**`▶ REANUDAR PARTIDA`** sin perder progreso), botón **✕ SALIR**, **3 Perfiles de 1 Toque** (`Gama Media`, `Equilibrado`, `Ultra Calidad`), contador **FPS + ms** en tiempo real y soporte **Español / English / Português-BR**.
-  - **Sección `MODS Y DESBLOQUEOS`:** Interruptor opcional y 100% reversible **`Desbloquear Todo (100%)`** (todos los monstruos, trajes, escenarios y minijuegos disponibles al instante en memoria sin sobrescribir ni alterar tu `save.json` real).
-  - **Slider continuo de Sensibilidad de Cámara Táctil (`0.3x – 4.0x`, paso `0.1x`)** con movimiento 1:1 directo en pantalla.
-- **Compatibilidad NTSC-U (`SCUS_971.97`) y PAL (`SCES_512.24`):**
-  - Descompresor multicapa `IE\x03\x04` (soporta archivos almacenados + deflate anidados de ediciones PAL para cargas entre niveles, portadas de cómic y texturas).
-  - Mapeo automático de cinemáticas `.PSS` para discos europeos/PAL.
-- **Cinemáticas Completas (.PSS):** Decodificador MPEG-2 nativo integrado (`libmpeg2`) para intros, historia y la pantalla del autocine.
-- **HUD Táctil Temático Kaiju Atómico + Selector Unificado `ULTI` + Mandos (v1.3.0):**
-  - **Selector unificado `ULTI`:** Un solo botón hexagonal radiactivo despliega **`ESPECIAL` (`□+✕`)** a la izquierda y **`RUGIDO` (`△+○`)** a la derecha (funciona deslizando el dedo o tocando para abrir), dejando la pantalla más limpia.
-  - **Diseño minimalista temático Kaiju / años 50:** Siluetas diferenciadas por acción, íconos vectoriales de PlayStation, stick radar estilizado y botones de fijado (**R1**) y escudo (**L1**).
-  - Modo **AJUSTAR HUD** en tiempo real para mover, escalar cada botón (incluido el dock superior `MENU`/`OCULTAR`/`AJUSTAR`) y cambiar opacidad (guardado persistente en `hud_layout.ini`).
-  - Soporte nativo para mandos Bluetooth / USB (con opción de ocultar el HUD táctil).
-- **Guardado Completo de Modo Aventura y Desbloqueables:** Persistencia nativa de partidas, progreso de historia, trajes y minijuegos desbloqueados.
-
----
-
-## Instalación Rápida
-
-1. Descarga **`WarOfTheMonsters-Native.apk`** desde la sección [**Releases**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest).
-2. Instala el APK en tu dispositivo Android (**Android 7.0+**, arquitectura **ARM64 / 64-bit**).
-3. Abre la app y toca **SELECCIONAR ISO** para elegir tu copia legal de *War of the Monsters* (`.iso` de PS2, compatible con versiones **NTSC-U** y **PAL**).
-4. *(Opcional)* Entra a la pestaña **AJUSTES** para ajustar resolución, tasa de fotogramas, filtro de texturas o controles:
-   - **Gama Alta (Snapdragon 8 Gen 1 / 8+ Gen 1 / 8 Gen 2+):** `720p (HD)`, `60 FPS`, Interpolación `Desactivada (Sin Lag)`.
-   - **Gama Media:** `540p (Equilibrio)`, `60 FPS`, Filtro `Bilinear (Rápido)`.
-   - **Gama Baja / Ahorro de Batería:** `360p (Baja)` o `448p (PS2)`, `30 FPS` o `60 FPS`, Filtro `Bilinear (Rápido)`.
-5. Pulsa **JUGAR** y disfruta.
+- **Native Static Recompilation (`arm64-v8a` Release `-O3`):** Not a PS2 emulator. The Emotion Engine MIPS binary is statically recompiled into native C++20 running on a dedicated lightweight runtime without GS/VU1/VIF1 emulation (`PS2X_HW_EMU=0`), paired with `EeSchedulerGame` and native C++ VU0 microcode.
+- **Engineered for 4-Monster Brawls, Simultaneous Ultimates & Building Destruction (v1.3.0):**
+  - **Zero dead PS2 VU1 overhead on the EE thread:** Skips redundant PS2-only shadow traversals and lens-flare Z-readbacks (`hierShadow`, `psObjectCull`), paired with adaptive source-level particle throttling (in `Optimized` FX mode) and surgical FX memory copies.
+  - **Accelerated GPU & Multi-Core CPU Rendering (`VtxStream` + `JobPool`):** Pre-composed bone skinning matrices, pre-transformed directional lighting, a 1-shadow-silhouette-per-frame rebuild budget with separable blur, close-up overdraw control for ultimates/arcs/rubble, and a discard-free opaque shader (Early-Z / LRZ on Adreno & Mali).
+  - **True 60 Hz display pacing** on 90/120 Hz AMOLED panels (including HyperOS/MIUI display mode reinforcement in `GameActivity` + `eglSwapInterval`), **ARM64 NEON (`sse2neon`)** acceleration, and an in-launcher **Particles / Explosions (`Optimized` vs `Full PS2`)** toggle.
+- **Widescreen Launcher, Live Pause/Resume & Optional Mods (v1.3.0):**
+  - 2-column landscape dashboard with live pause/resume (**`▶ RESUME GAME`** without restarting), **✕ EXIT** button, **3 One-Tap Presets** (*Mid-Range / Max FPS*, *Balanced*, *Ultra Quality*), live **`FPS | ms`** overlay, log export, and full **English / Español / Português-BR** UI.
+  - **Non-Destructive `Unlock All (100%)` Toggle (`MODS & UNLOCKS`):** Instantly unlock every monster, skin, arena, and minigame in memory (even live on resume) without overwriting or touching your real `save.json` Adventure progression.
+  - **Continuous Touch Camera Sensitivity Slider (`0.3x – 4.0x`, `0.1x` steps)** with direct 1:1 swipe camera control.
+- **NTSC-U (`SCUS_971.97`) & PAL (`SCES_512.24`) Support:**
+  - Multi-layer `IE\x03\x04` decompressor supporting nested stored/deflate streams used in PAL editions for stage loads, comic covers, and textures.
+  - Automatic `.PSS` FMV video mapping for European PAL discs.
+- **Full Native FMV Cutscenes (`.PSS`):** Built-in native MPEG-2 video decoder (`libmpeg2`) for intros, story cutscenes, and the live Drive-In theater screen.
+- **Kaiju-Themed Minimalist Touch HUD + Unified `ULTI` Selector + Gamepads (v1.3.0):**
+  - **Unified `ULTI` radial selector:** A single radioactive hexagonal button opens **`SPECIAL` (`□+✕`)** to the left and **`ROAR` (`△+○`)** to the right (works via both press-and-slide and quick tap-to-open), keeping the combat screen clean.
+  - **1950s Atomic Kaiju aesthetic:** Distinct action silhouettes, vector PlayStation button chips, stylized radar thumbstick, dedicated lock-on (**R1**), and block (**L1**).
+  - Real-time **`EDIT HUD`** mode to drag, scale every button independently (including the top `MENU`/`HIDE`/`EDIT` dock), and adjust opacity (persisted in `hud_layout.ini`).
+  - Native **Bluetooth / USB controller** support with an option to hide the touch overlay.
+- **Complete Adventure Mode & Unlockables Persistence:** Native save support for story progress, battle tokens, skins, stages, and minigames.
 
 ---
 
-## Estructura del Repositorio
+## Quick Install
+
+1. Download **`WarOfTheMonsters-Native.apk`** from the [**Releases**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) page.
+2. Install the APK on your Android device (**Android 7.0+**, **64-bit `arm64-v8a`**).
+3. Open the app and tap **SELECT ISO** to pick your own legal *War of the Monsters* PS2 disc image (`.iso`, `.zip`, `.bin`, or `.cso` — **NTSC-U** or **PAL**).
+4. *(Optional)* Open the **SETTINGS** tab or tap one of the **3 One-Tap Presets**:
+   - **Flagship (Snapdragon 8 Gen 1 / 8+ Gen 1 / 8 Gen 2+):** `720p (HD)`, `60 FPS`, Particles `Optimized` (or `Full PS2`), Interpolation `Off (No Lag)`.
+   - **Mid-Range:** `540p (Balanced)`, `60 FPS`, Particles `Optimized`, Texture Filter `Bilinear (Fast)`.
+   - **Entry-Level / Battery Saver:** `360p (Low)` or `448p (PS2)`, `30` or `60 FPS`, Particles `Optimized`, Shadows `Off`.
+5. Tap **PLAY** and smash the city.
+
+---
+
+## Repository Layout
 
 ```text
 WarOfTheMonsters-Android/
-├── PS2Recomp/                        # Runtime nativo Android, Gradle, HUD táctil, OpenGL ES y libmpeg2
-│   ├── android/                      # Proyecto Android Studio / Gradle (LauncherActivity, GameActivity)
-│   ├── ps2xRuntime/                  # Motor recompilado ligero (PS2X_HW_EMU=0, EeSchedulerGame, HUD Android)
-│   ├── ps2xIOP/                      # Capa IOP mínima en host (ps2_iop_game)
-│   └── thirdparty/libmpeg2/          # Decodificador MPEG-2 nativo para FMVs .PSS
-├── War_of_the_Monsters_recomp/       # Capa nativa de War of the Monsters (renderizado, audio, PAL, mods)
-│   ├── native/                       # Renderizador OpenGL ES, NEON dustTexture, FMV, descompresión PAL
-│   └── tools/                        # Herramientas de extracción/recompilación del ELF del usuario
-└── docs/                             # Banner, ícono y capturas reales en Android
+├── PS2Recomp/                        # Native Android runtime, Gradle project, touch HUD, OpenGL ES & libmpeg2
+│   ├── android/                      # Android Studio / Gradle project (LauncherActivity, GameActivity)
+│   ├── ps2xRuntime/                  # Lightweight recompiled engine (PS2X_HW_EMU=0, EeSchedulerGame, Android HUD)
+│   ├── ps2xIOP/                      # Minimal host IOP layer (ps2_iop_game)
+│   └── thirdparty/libmpeg2/          # Native MPEG-2 decoder for .PSS FMVs
+├── War_of_the_Monsters_recomp/       # War of the Monsters native layer (renderer, 989snd audio, PAL, saves, mods)
+│   ├── native/                       # OpenGL ES renderer, NEON dustTexture, FMV, PAL decompressor, VtxStream
+│   └── tools/                        # User ELF extraction & VU0 recompilation utilities
+└── docs/                             # Cover art and real Android screenshots
 ```
 
 ---
 
-## Compilar desde el Código Fuente
+## Build from Source
 
-### Requisitos
-- **Android NDK `28.2.13676358`** y **Android SDK 34** (CMake `3.22.1`, Ninja).
-- **JDK 17** y **Gradle 8.9**.
-- Tu copia legal de `SCUS_971.97` (NTSC-U, SHA-1 en `War_of_the_Monsters_recomp/SCUS_971.97.sha1`) para generar los fuentes recompilados localmente:
-  1. Genera el código recompilado en `War_of_the_Monsters_recomp/recomp/retail/` usando `PS2Recomp` con `War_of_the_Monsters_recomp/config/` y `War_of_the_Monsters_recomp/tools/vu0native.py` para `native/wotm_vu0_native.gen.inc`.
-  2. Configura `PS2Recomp/android/local.properties` apuntando a tu `sdk.dir`.
-  3. Compila el APK en modo `Release -O3`:
+### Requirements
+- **Android NDK `28.2.13676358`** and **Android SDK 34** (CMake `3.22.1`, Ninja).
+- **JDK 17** and **Gradle 8.9+**.
+- Your own legal `SCUS_971.97` ELF (NTSC-U, SHA-1 in `War_of_the_Monsters_recomp/SCUS_971.97.sha1`) to generate the recompiled C++ sources locally:
+  1. Generate the recompiled code under `War_of_the_Monsters_recomp/recomp/retail/` using `PS2Recomp` with `War_of_the_Monsters_recomp/config/`, and generate `native/wotm_vu0_native.gen.inc` with `War_of_the_Monsters_recomp/tools/vu0native.py`.
+  2. Configure `PS2Recomp/android/local.properties` pointing to your `sdk.dir`.
+  3. Build the `Release -O3` ARM64 APK:
      ```bash
      cd PS2Recomp/android
-     gradle assembleRelease
+     gradle :app:assembleRelease
      ```
-  4. Alinea y firma el APK resultante con `zipalign` y `apksigner`.
+  4. Verify alignment and v2 signature with `zipalign` and `apksigner`.
 
 ---
 
-## Créditos y Licencias
+## Credits & Acknowledgments
 
-Este port nativo para Android se construye sobre el increíble trabajo de la comunidad de recompilación de PS2:
+This native Android port builds upon the outstanding work of the PS2 recompilation community:
 
-- [**PS2Recomp**](https://github.com/ran-j/PS2Recomp) por `ran-j` y colaboradores (recompilador estático y runtime base de PS2).
-- [**War_of_the_Monsters_recomp**](https://github.com/yanm1103/War_of_the_Monsters_recomp) por `yanm1103` (ingeniería inversa, renderizador nativo, audio 989snd y herramientas del juego).
-- [**raylib**](https://github.com/raysan5/raylib), [**sse2neon**](https://github.com/DLTcollab/sse2neon) y [**libmpeg2**](https://libmpeg2.sourceforge.io/).
-- **Port Android, HUD táctil personalizable, soporte PAL multicapa, FMVs nativas y optimizaciones ARM64/térmicas:** [@moralesrenzo31-dot](https://github.com/moralesrenzo31-dot).
+- [**PS2Recomp**](https://github.com/ran-j/PS2Recomp) by `ran-j` and contributors (static recompiler and base PS2 runtime).
+- [**War_of_the_Monsters_recomp**](https://github.com/yanm1103/War_of_the_Monsters_recomp) by `yanm1103` (reverse engineering, native renderer, 989snd audio, and tooling).
+- [**raylib**](https://github.com/raysan5/raylib), [**sse2neon**](https://github.com/DLTcollab/sse2neon), and [**libmpeg2**](https://libmpeg2.sourceforge.io/).
+- **Android port, Kaiju customizable touch HUD, unified `ULTI` selector, multi-layer PAL support, native FMVs, reversible Unlock All, and ARM64/thermal optimizations:** [@moralesrenzo31-dot](https://github.com/moralesrenzo31-dot).
