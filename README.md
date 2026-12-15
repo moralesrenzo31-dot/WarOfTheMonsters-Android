@@ -14,7 +14,7 @@
 [![Architecture](https://img.shields.io/badge/ABI-arm64--v8a%20%2B%20NEON-E5A93C?style=for-the-badge)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android)
 [![Discussions](https://img.shields.io/badge/Community-Discussions-7B61FF?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/discussions)
 
-[**Download APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Screenshots](#screenshots-on-android) • [Tested Devices](#tested-devices--community-compatibility) • [Key Features](#key-features) • [Quick Install](#quick-install) • [Build from Source](#build-from-source)
+[**Download APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Screenshots](#screenshots-on-android) • [Tested Devices](#tested-devices--community-compatibility) • [Key Features](#key-features) • [Quick Install](#quick-install) • [FAQ](#faq) • [Build from Source](#build-from-source)
 
 </div>
 
@@ -94,6 +94,21 @@ Help expand this list! We are actively looking for real-world tests on **MediaTe
    - **Mid-Range:** `540p (Balanced)`, `60 FPS`, Particles `Optimized`, Texture Filter `Bilinear (Fast)`.
    - **Entry-Level / Battery Saver:** `360p (Low)` or `448p (PS2)`, `30` or `60 FPS`, Particles `Optimized`, Shadows `Off`.
 5. Tap **PLAY** and smash the city.
+
+---
+
+## FAQ
+
+- **Is this a PS2 emulator (like AetherSX2 / NetherSX2)?**
+  No. This is a **native ARM64 static recompilation (`PS2Recomp`)** — the game code runs directly as compiled C++20 on your Android CPU with a dedicated native OpenGL ES renderer, **no PS2 BIOS required**, and much lower battery/heat usage than software emulation.
+- **Which disc formats and regions work?**
+  `.iso`, `.bin`, `.cso`, and `.zip` images of both **NTSC-U (`SCUS_971.97`)** and **PAL (`SCES_512.24`)** editions (including full MPEG-2 `.PSS` cutscenes).
+- **Does it run on MediaTek Dimensity, Samsung Exynos, Google Tensor, or Android handhelds (Retroid, Odin, Anbernic)?**
+  Yes — any 64-bit (`arm64-v8a`) Android 7.0+ device with OpenGL ES. Please [submit a 30-second Device Report](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/issues/new?template=device-report.yml) so we can add your device to the compatibility table and tune GPU/CPU defaults for Mali/Xclipse/Adreno.
+- **How do I keep high FPS during 4-monster ULTI & building destruction brawls?**
+  Keep **Particles / Explosions** on **`Optimized`** and use **`540p`** (mid-range) or **`720p`** (flagship).
+- **Does `Unlock All (100%)` overwrite my Adventure Mode save?**
+  No. It works purely as a reversible memory overlay; disabling it restores your exact `save.json` progress untouched.
 
 ---
 

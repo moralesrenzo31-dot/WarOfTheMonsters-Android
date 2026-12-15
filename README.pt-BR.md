@@ -14,7 +14,7 @@
 [![Architecture](https://img.shields.io/badge/ABI-arm64--v8a%20%2B%20NEON-E5A93C?style=for-the-badge)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android)
 [![Discussions](https://img.shields.io/badge/Comunidade-Discussions-7B61FF?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/discussions)
 
-[**Baixar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#capturas-no-android) • [Dispositivos Testados](#dispositivos-testados-e-compatibilidade) • [Recursos](#principais-recursos) • [Instalação](#instalação-rápida) • [Compilar do Zero](#compilar-a-partir-do-código-fonte)
+[**Baixar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#capturas-no-android) • [Dispositivos Testados](#dispositivos-testados-e-compatibilidade) • [Recursos](#principais-recursos) • [Instalação](#instalação-rápida) • [FAQ](#perguntas-frequentes-faq) • [Compilar do Zero](#compilar-a-partir-do-código-fonte)
 
 </div>
 
@@ -89,6 +89,19 @@ Ajude a expandir esta lista! Estamos buscando testes reais em **MediaTek Dimensi
 3. Abra o app e toque em **SELECIONAR ISO** para escolher sua cópia legal de *War of the Monsters* (`.iso`, `.zip`, `.bin` ou `.cso`, **NTSC-U** ou **PAL**).
 4. *(Opcional)* Escolha um dos **3 Perfis de 1 Toque** ou ajuste em **CONFIGURAÇÕES**.
 5. Toque em **JOGAR** e divirta-se.
+
+---
+
+## Perguntas Frequentes (FAQ)
+
+- **Isso é um emulador de PS2 (como AetherSX2 / NetherSX2)?**
+  Não. É uma **recompilação estática nativa ARM64 (`PS2Recomp`)**: o código roda direto em C++20 nativo com renderizador OpenGL ES dedicado, **sem precisar de BIOS de PS2** e com bem menos consumo e aquecimento.
+- **Quais formatos e regiões funcionam?**
+  `.iso`, `.bin`, `.cso` e `.zip` de **NTSC-U (`SCUS_971.97`)** e **PAL (`SCES_512.24`)**, incluindo cutscenes `.PSS` nativas.
+- **Funciona em MediaTek Dimensity, Exynos, Tensor ou portáteis Android (Retroid, Odin, Anbernic)?**
+  Sim, em qualquer Android 7.0+ 64-bit (`arm64-v8a`). Se testar, [envie seu relatório em 30 seg](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/issues/new?template=device-report.yml).
+- **O modo `Desbloquear Tudo (100%)` apaga meu save do Modo Aventura?**
+  Não: atua apenas em memória e é 100% reversível, preservando seu `save.json` original intacto.
 
 ---
 

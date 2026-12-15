@@ -14,7 +14,7 @@
 [![Architecture](https://img.shields.io/badge/ABI-arm64--v8a%20%2B%20NEON-E5A93C?style=for-the-badge)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android)
 [![Discussions](https://img.shields.io/badge/Comunidad-Discussions-7B61FF?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/discussions)
 
-[**Descargar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#capturas-en-android) • [Dispositivos Probados](#dispositivos-probados-y-compatibilidad) • [Características](#características-principales) • [Instalación](#instalación-rápida) • [Compilar desde cero](#compilar-desde-el-código-fuente)
+[**Descargar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#capturas-en-android) • [Dispositivos Probados](#dispositivos-probados-y-compatibilidad) • [Características](#características-principales) • [Instalación](#instalación-rápida) • [FAQ](#preguntas-frecuentes-faq) • [Compilar desde cero](#compilar-desde-el-código-fuente)
 
 </div>
 
@@ -94,6 +94,21 @@ Capturas reales ejecutándose en un **POCO F5 Pro** (Snapdragon 8+ Gen 1) a 60 F
    - **Gama Media:** `540p (Equilibrio)`, `60 FPS`, Partículas `Optimizado`, Filtro `Bilinear (Rápido)`.
    - **Gama Baja / Ahorro de Batería:** `360p (Baja)` o `448p (PS2)`, `30 FPS` o `60 FPS`, Partículas `Optimizado`, Sombras `Desactivadas`.
 5. Pulsa **JUGAR** y disfruta.
+
+---
+
+## Preguntas Frecuentes (FAQ)
+
+- **¿Es un emulador de PS2 (como AetherSX2 / NetherSX2)?**
+  No. Es una **recompilación estática nativa ARM64 (`PS2Recomp`)**: el código del juego corre directamente en C++20 nativo con renderizado OpenGL ES dedicado, **sin necesidad de BIOS de PS2** y con menor consumo y temperatura que la emulación tradicional.
+- **¿Qué formatos y regiones de disco soporta?**
+  Imágenes `.iso`, `.bin`, `.cso` y `.zip` tanto de **NTSC-U (`SCUS_971.97`)** como **PAL (`SCES_512.24`)**, incluyendo cinemáticas `.PSS` nativas.
+- **¿Funciona en MediaTek Dimensity, Samsung Exynos, Google Tensor o consolas portátiles Android (Retroid, Odin, Anbernic)?**
+  Sí, en cualquier dispositivo Android 7.0+ de 64 bits (`arm64-v8a`). Si lo pruebas en uno, [envía tu reporte en 30 seg](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/issues/new?template=device-report.yml) para sumarlo a la tabla y afinar compatibilidad.
+- **¿Cómo mantener FPS altos en peleas de 4 monstruos con ultis y destrucción?**
+  Usa **Partículas / Explosiones** en **`Optimizado`** junto con **`540p`** (gama media) o **`720p`** (gama alta).
+- **¿`Desbloquear Todo (100%)` borra mi partida del Modo Aventura?**
+  No: funciona solo en memoria y es 100% reversible; al desactivarlo vuelves a tu `save.json` real intacto.
 
 ---
 
