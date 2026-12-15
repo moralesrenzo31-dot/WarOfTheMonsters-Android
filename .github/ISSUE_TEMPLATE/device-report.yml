@@ -1,0 +1,112 @@
+name: Device Compatibility & FPS Report
+description: Share how War of the Monsters runs on your Android phone or tablet to be added to the Tested Devices table.
+title: "[Device] <Model> (<SoC / GPU>)"
+labels: ["device-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing **War of the Monsters (Native Android Port)**!
+        Reports from Snapdragon, MediaTek Dimensity/Helio, Exynos, Tensor, Mali, and Adreno devices help optimize the port for everyone.
+
+  - type: input
+    id: device_model
+    attributes:
+      label: Device Model
+      placeholder: e.g., POCO F5 Pro / Redmi Note 13 Pro 5G / Galaxy A54 / Retroid Pocket 4 Pro
+    validations:
+      required: true
+
+  - type: input
+    id: soc_gpu
+    attributes:
+      label: SoC / GPU
+      placeholder: e.g., Snapdragon 8+ Gen 1 (Adreno 730) / Dimensity 8300 (Mali-G615) / Exynos 1380
+    validations:
+      required: true
+
+  - type: input
+    id: android_version
+    attributes:
+      label: Android Version & ROM
+      placeholder: e.g., Android 15 (HyperOS 2) / Android 14 (One UI 6.1)
+    validations:
+      required: true
+
+  - type: input
+    id: apk_version
+    attributes:
+      label: APK Version
+      value: "v1.3.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: iso_region
+    attributes:
+      label: Disc Region
+      options:
+        - NTSC-U (SCUS_971.97)
+        - PAL (SCES_512.24)
+        - Both NTSC-U & PAL
+    validations:
+      required: true
+
+  - type: dropdown
+    id: settings_used
+    attributes:
+      label: Resolution / Preset Tested
+      options:
+        - 360p (Low / Max FPS)
+        - 448p (PS2 Native)
+        - 540p (Balanced)
+        - 720p (HD)
+        - 1080p (Ultra Quality)
+        - Multiple resolutions tested
+    validations:
+      required: true
+
+  - type: dropdown
+    id: fx_shadows
+    attributes:
+      label: Particles & Shadows Setting
+      options:
+        - Particles Optimized + Shadows On
+        - Particles Optimized + Shadows Off
+        - Particles Full PS2 + Shadows On
+        - Particles Full PS2 + Shadows Off
+    validations:
+      required: true
+
+  - type: textarea
+    id: fps_results
+    attributes:
+      label: Performance & FPS Results
+      description: Mention typical FPS in 1v1 / Adventure Mode and during heavy 4-monster brawls with ultimates and building destruction.
+      placeholder: |
+        - 1v1 / Adventure: 60 FPS steady
+        - 4-monster ULTI + destruction: 45-60 FPS
+        - Heat / throttling after 20+ min: cool / warm
+        - Audio & FMVs: working smoothly
+    validations:
+      required: true
+
+  - type: dropdown
+    id: controls
+    attributes:
+      label: Controls Used
+      options:
+        - Touch HUD
+        - Bluetooth / USB Gamepad
+        - Both Touch HUD & Gamepad
+    validations:
+      required: false
+
+  - type: textarea
+    id: notes_logs
+    attributes:
+      label: Additional Notes, Screenshots, or Exported Log (.log)
+      description: Optional — you can drag & drop screenshots or the log exported from the Launcher here.
+      placeholder: Any visual glitches, HUD feedback, or suggestions.
+    validations:
+      required: false

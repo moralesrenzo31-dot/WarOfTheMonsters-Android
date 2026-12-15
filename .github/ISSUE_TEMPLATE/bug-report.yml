@@ -1,0 +1,55 @@
+name: Bug / Crash Report
+description: Report a crash, graphical glitch, audio issue, or control bug.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please make sure you are running the latest APK from **Releases** and attach the log exported from the Launcher if possible.
+
+  - type: input
+    id: device_info
+    attributes:
+      label: Device, SoC & Android Version
+      placeholder: e.g., Galaxy S23 (Snapdragon 8 Gen 2), Android 14
+    validations:
+      required: true
+
+  - type: input
+    id: apk_version
+    attributes:
+      label: APK Version
+      value: "v1.3.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: iso_region
+    attributes:
+      label: Disc Region & Format
+      options:
+        - NTSC-U (.iso / .bin / .cso / .zip)
+        - PAL (.iso / .bin / .cso / .zip)
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: What happened & how to reproduce
+      description: Explain clearly what happened, which stage/monster/mode was active, and what settings you used.
+      placeholder: |
+        1. Opened Adventure Mode on ...
+        2. Selected ...
+        3. App froze / graphical glitch appeared when ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Exported Launcher Log (.log) or Screenshots
+      description: Use the "Export Logs" button in the Launcher and drag & drop the file here.
+    validations:
+      required: false

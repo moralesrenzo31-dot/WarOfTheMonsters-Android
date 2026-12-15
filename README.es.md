@@ -10,9 +10,11 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Android%207.0%2B%20(ARM64)-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases)
 [![Release](https://img.shields.io/badge/Release-v1.3.0-E84435?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/moralesrenzo31-dot/WarOfTheMonsters-Android/total?style=for-the-badge&color=2EA043)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases)
 [![Architecture](https://img.shields.io/badge/ABI-arm64--v8a%20%2B%20NEON-E5A93C?style=for-the-badge)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android)
+[![Discussions](https://img.shields.io/badge/Comunidad-Discussions-7B61FF?style=for-the-badge&logo=github)](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/discussions)
 
-[**Descargar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#capturas-en-android) • [Características](#características-principales) • [Instalación](#instalación-rápida) • [Compilar desde cero](#compilar-desde-el-código-fuente)
+[**Descargar APK (Releases)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest) • [Capturas](#capturas-en-android) • [Dispositivos Probados](#dispositivos-probados-y-compatibilidad) • [Características](#características-principales) • [Instalación](#instalación-rápida) • [Compilar desde cero](#compilar-desde-el-código-fuente)
 
 </div>
 
@@ -41,6 +43,20 @@ Capturas reales ejecutándose en un **POCO F5 Pro** (Snapdragon 8+ Gen 1) a 60 F
 | Vista Aérea sobre la Ciudad |
 | :---: |
 | ![Vista Aérea](docs/screenshots/07_gameplay_rooftop_view.jpg) |
+
+---
+
+## Dispositivos Probados y Compatibilidad
+
+¡Ayúdanos a ampliar esta lista! Buscamos pruebas reales en **MediaTek Dimensity / Helio**, **Samsung Exynos (Mali / Xclipse)**, **Google Tensor**, equipos de gama baja/media y **consolas portátiles Android** (Retroid, Odin, Anbernic, etc.).
+
+| Dispositivo | SoC / GPU | Android | Ajustes Probados | Rendimiento Reportado | Estado |
+| :--- | :--- | :---: | :--- | :--- | :---: |
+| **POCO F5 Pro** | Snapdragon 8+ Gen 1 (Adreno 730) | Android 15 (HyperOS) | 540p–720p, 60 FPS, Sombras activas, FX Optimizado | **60 FPS estables** (~38 °C, ~32% uso GPU); fluido en peleas de 4 monstruos con ultis | Verificado |
+| **Xiaomi Redmi Note 13 Pro 5G** | Snapdragon 7s Gen 2 (Adreno 710) | Android 14/15 | 360p / 540p (Sombras) / 1080p | **60 FPS constantes** en Aventura y combates normales (sesión >2h en `v1.2.0`; `v1.3.0` añade optimizaciones de CPU para caos de 4–7 CPUs) | Verificado |
+
+> **¿Lo probaste en tu celular o consola portátil?**
+> 👉 [**Enviar reporte de tu dispositivo (30 seg)**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/issues/new?template=device-report.yml) — o participa en [**GitHub Discussions**](https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/discussions) para compartir capturas, diseños de HUD o sugerencias. ¡Si te gustó el port, dejar una **estrella (Star)** ayuda a que más jugadores lo descubran!
 
 ---
 

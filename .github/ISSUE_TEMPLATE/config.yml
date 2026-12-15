@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Download Latest APK (Releases)
+    url: https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/releases/latest
+    about: Grab the newest signed ARM64 release before opening a report.
+  - name: Community Discussions & Suggestions
+    url: https://github.com/moralesrenzo31-dot/WarOfTheMonsters-Android/discussions
+    about: Share gameplay feedback, custom HUD layouts, or ideas for future ports.
